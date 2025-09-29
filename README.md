@@ -64,6 +64,8 @@ To be able to pull code from the release repository, add it using the following 
       git fetch gpt_release
 
       git merge gpt_release/main -m "funny comment" --allow-unrelated-histories
+   
+   If you see a merge conflict at this step, you may manually resolve the conflict or have Git accept all upstream changes. Make sure you have all contents of the milestone release (especially this README file) in your repository before proceeding. Then you may push the changes to your team's repository using:
 
       git push origin main
 
@@ -124,7 +126,7 @@ Demos will always take place on the Monday after each milestone deadline. Each t
 - Milestone 2 Demo: Nov 3rd
 - Milestone 3 Demo: Dec 1st
 
-All demos are in-person in **NCSA Room 2100**. Please show up on time for the demo slot you signed up for and do not congregate and/or make loud conversations outside the room as there are NCSA staff offices around. 
+All demos are in-person in **NCSA Room 2000**. Please show up on time for the demo slot you signed up for and do not congregate and/or make loud conversations outside the room as there are NCSA staff offices around. 
 
 *Also make sure to arrive early for your first demo, you may find it difficult to locate Room 3105 if you're not already familiar with the NCSA building layout.*
 
