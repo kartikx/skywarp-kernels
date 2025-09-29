@@ -124,7 +124,7 @@ Demos will always take place on the Monday after each milestone deadline. Each t
 - Milestone 2 Demo: Nov 3rd
 - Milestone 3 Demo: Dec 1st
 
-All demos are in-person in **NCSA Room 3105**. Please show up on time for the demo slot you signed up for and do not congregate and/or make loud conversations outside the room as there are NCSA staff offices around. 
+All demos are in-person in **NCSA Room 2100**. Please show up on time for the demo slot you signed up for and do not congregate and/or make loud conversations outside the room as there are NCSA staff offices around. 
 
 *Also make sure to arrive early for your first demo, you may find it difficult to locate Room 3105 if you're not already familiar with the NCSA building layout.*
 
