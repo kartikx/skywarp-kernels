@@ -109,8 +109,8 @@ All deliverables are due at **11:59 PM US Central Time** on the due date for eac
 | Milestone   | Due                         |
 | ----------- | ----------------------      |
 | Milestone 1 | Oct 10th                    |
-| Milestone 2 | Oct 31st                    |
-| Milestone 3 | Nov 28th                    |
+| Milestone 2 | Nov 7th                     |
+| Milestone 3 | Dec 5th                     |
 
 **Note**: The 3-day grace period policy applies to the GPT Project milestones as well. However, the grace period does NOT apply to the demo dates. This means that you still have to sign up and attend the demo on the scheduled date even if you are using the grace period for that milestone for your other deliverables (e.g. code and/or report).
 
@@ -123,8 +123,8 @@ Demos will always take place on the Monday after each milestone deadline. Each t
 ### Demo Schedule and Location
 
 - Milestone 1 Demo: Oct 13th
-- Milestone 2 Demo: Nov 3rd
-- Milestone 3 Demo: Dec 1st
+- Milestone 2 Demo: Nov 10th
+- Milestone 3 Demo: Dec 8th
 
 All demos are in-person in **NCSA Room 2000**. Please show up on time for the demo slot you signed up for and do not congregate and/or make loud conversations outside the room as there are NCSA staff offices around. 
 
