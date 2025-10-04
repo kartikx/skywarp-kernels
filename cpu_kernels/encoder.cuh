@@ -12,11 +12,18 @@
 #include <math.h>
 #include <float.h>
 
+// wte -> token embedding matrix.
+// wpe -> positional embeddings
+// [B, T, C] -> (batch, seq len, embedding_size)
+// Input is [B, T]
+// wte -> [V,C]
+// wpe -> [T, C] 
 void encoder_forward_cpu(float* out, const int* inp, const float* wte, const float* wpe,
                          int B, int T, int C) {
     for (int b = 0; b < B; ++b) {
         for (int token_pos = 0; token_pos < T; ++token_pos) {
             for (int c = 0; c < C; ++c) {
+                // 0 .. V
                 int token = inp[b * T + token_pos];
                 out[b * T * C + token_pos * C + c] = wte[token * C + c] + wpe[token_pos * C + c];
             }

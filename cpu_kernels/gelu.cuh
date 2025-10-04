@@ -14,6 +14,7 @@
 
 #define GELU_SCALING_FACTOR sqrtf(2.0f / M_PI)
 
+// input: [N] output: [N]
 void gelu_forward_cpu(float* out, const float* inp, int N) {
     for (int i = 0; i < N; ++i) {
         float val = inp[i];
