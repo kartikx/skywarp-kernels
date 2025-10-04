@@ -12,11 +12,14 @@
 #include <math.h>
 #include <float.h>
 
+// input: [B, T, C]
+// out = [B, T, C]
+// weight: [C] bias [C]
 void layernorm_forward_cpu(float* out, float* mean, float* rstd, float* inp, float* weight, float* bias,
                            int B, int T, int C) {
     for (int b = 0; b < B; ++b) {
         for (int t = 0; t < T; ++t) {
-            // For each token in th batch, normalize across the channel dimension
+            // For each token in the batch, normalize across the channel dimension
             float sum = 0.0f;
             for (int c = 0; c < C; ++c) {
                 sum += inp[b * T * C + t * C + c];
@@ -29,10 +32,12 @@ void layernorm_forward_cpu(float* out, float* mean, float* rstd, float* inp, flo
                 sum += diff * diff;
             }
             // Standard deviation of the channel values
-            // but think abuot why we take the reciprocal
+            // but think about why we take the reciprocal
+            // to avoid div by 0.
             float s = rsqrtf(sum / C + 1e-5f);
             
             for (int c = 0; c < C; ++c) {
+                // (x-u) / (std.dev)
                 float n = s * (inp[b * T * C + t * C + c] - m);
                 out[b * T * C + t * C + c] = n * weight[c] + bias[c];
             }

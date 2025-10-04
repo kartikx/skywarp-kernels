@@ -12,6 +12,8 @@
 #include <math.h>
 #include <float.h>
 
+// general mat.mul that we will use in a lot of places.
+// C = in-channel, OC = out-channel
 void matmul_forward_cpu(float* out, const float* inp, const float* weight, const float* bias,
                         int B, int T, int C, int OC) {
     // Input (B,T,C) @ Weight (OC, C) + Bias is (OC) = Output (B,T,OC)

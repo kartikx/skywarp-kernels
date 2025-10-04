@@ -12,9 +12,15 @@
 #include <math.h>
 #include <float.h>
 
+// input: partitioned q, k, v
+// d = HS = C/NH
+// input: [B, T, 3*C]
 void permute_kernel_cpu(float* q, float* k, float* v,
                         const float* inp,
                         int B, int T, int NH, int d) {
+    // iterate through each dimension in the [B, T, NH, d] space.
+    // originally, your qkv are combined across all heads.
+    // permute makes it so that you organize it by head.
     for (int b = 0; b < B; ++b) {
         for (int nh_idx = 0; nh_idx < NH; ++nh_idx) {
             for (int n = 0; n < T; ++n) {
