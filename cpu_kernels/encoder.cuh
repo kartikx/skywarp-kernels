@@ -14,10 +14,10 @@
 
 // wte -> token embedding matrix.
 // wpe -> positional embeddings
-// [B, T, C] -> (batch, seq len, embedding_size)
 // Input is [B, T]
 // wte -> [V,C]
 // wpe -> [T, C] 
+// Output: [B, T, C] -> (batch, seq len, embedding_dim)
 void encoder_forward_cpu(float* out, const int* inp, const float* wte, const float* wpe,
                          int B, int T, int C) {
     for (int b = 0; b < B; ++b) {

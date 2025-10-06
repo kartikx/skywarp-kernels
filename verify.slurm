@@ -18,6 +18,9 @@ module load cuda
 
 echo -e "job $SLURM_JOBID is starting on `hostname`\n\n"
 
+# run encoder test
+srun ./test_encoder
+
 # run random kernel output verification
 srun ./output_verification_rand
 
