@@ -4,6 +4,10 @@
 #include <cuda_runtime.h>
 #include "../utils/cuda_utils.cuh"
 
+// Set block size as multiple of warp size (32) 
+// Experiment with different block sizes later
+#define BLOCK_SIZE 256
+
 __global__ void encoder_forward_kernel(float* out, const int* inp, const float* wte, const float* wpe,
                                        int B, int T, int C) {
     // Implement this
@@ -32,20 +36,19 @@ void encoder_forward(float* out, const int* inp, const float* wte, const float* 
 
     // Ouptut = [B, T, C] 
 
-    // Set block size as multiple of warp size (32) 
-    // Experiment with different block sizes later
-    const int block_size = 256; 
-
     // Parallelization Strategy: 
     // Parallelize over the outer 2 for loops in the CPU kernel 
     // Threads go over the embedding dimension 
-    dim3 block(block_size, 1, 1); 
+    dim3 block(BLOCK_SIZE, 1, 1); 
 
     // B * T blocks
     // blockIdx.x = 0 .. B 
     // blockIdx.y = 0 .. T 
     dim3 grid(B, T); 
     encoder_forward_kernel<<<grid, block>>>(out, inp, wte, wpe, B, T, C); 
+
+    cudaCheck(cudaGetLastError());
+    cudaCheck(cudaDeviceSynchronize());
 
 }
 
