@@ -1,6 +1,6 @@
 # Compiler and flags
 NVCC = nvcc
-CFLAGS = -O3 -arch=sm_86 -std=c++11 -rdc=true -g -lineinfo
+CFLAGS = -O3 -arch=sm_90 -std=c++11 -rdc=true -g -lineinfo
 
 # Include and library paths for cuBLAS
 CUBLAS_INCLUDES = -I/usr/local/cuda/include
@@ -11,9 +11,15 @@ KERNELS = $(wildcard kernels/*.cuh)
 CPU_KERNELS = $(wildcard cpu_kernels/*.cuh)
 
 # Default target
-all: output_verification_rand test_gpt2 test_gpt2_kernels next_token_generation
+all: output_verification_rand test_gpt2 test_gpt2_kernels next_token_generation test_encoder
 
 # Individual targets
+
+.test_encoder: test_encoder
+test_encoder: test_encoder.cu $(KERNELS) $(CPU_KERNELS)
+	$(NVCC) $(CFLAGS) $(CUBLAS_INCLUDES) -c test_encoder.cu -o test_encoder.o
+	$(NVCC) $(CFLAGS) -o test_encoder test_encoder.o $(CUBLAS_LIBS)
+
 .output_verification_rand: output_verification_rand
 output_verification_rand: output_verification_rand.cu $(KERNELS) $(CPU_KERNELS)
 	$(NVCC) $(CFLAGS) $(CUBLAS_INCLUDES) -c output_verification_rand.cu -o output_verification_rand.o
@@ -42,6 +48,6 @@ local_attn_verify: local_attn_verify.cu $(KERNELS)
 
 # Clean target
 clean:
-	rm -f *.o output_verification_rand test_gpt2 model_output next_token_generation local_attn_verify
+	rm -f *.o output_verification_rand test_gpt2 model_output next_token_generation local_attn_verify test_encoder
 
-.PHONY: all output_verification_rand model_output test_gpt2 test_gpt2_kernels next_token_generation local_attn_verify clean
+.PHONY: all output_verification_rand model_output test_gpt2 test_gpt2_kernels next_token_generation local_attn_verify test_encoder clean
