@@ -1,6 +1,6 @@
 # Compiler and flags
 NVCC = nvcc
-CFLAGS = -O3 -arch=sm_90 -std=c++11 -rdc=true -g -lineinfo
+CFLAGS = -O3 -arch=sm_86 -std=c++11 -rdc=true -g -lineinfo
 
 # Include and library paths for cuBLAS
 CUBLAS_INCLUDES = -I/usr/local/cuda/include
