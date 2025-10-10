@@ -19,7 +19,7 @@ This milestone focuses on implementing a basic version of the GPT-2 model's forw
 
 For this milestone, you will need to write a basic parallel implementation for all forward pass kernels in the `kernels` folder. Before completing these kernels, you should make sure that you have a good conceptual understanding of the GPT-2 transformer architecture. For example, you should understand what each kernel does and the role that each plays in the forward pass of the GPT-2 model. We may ask you conceptual questions related to the GPT-2 architecture as part of this milestone's demo. (More information on the demo is in [README.md](README.md)).
 
-**Note:** Your implementation needs to include the host code that launches your kernels, but you do NOT need to allocate/copy memory for the inputs/outputs. This means that you may assume memory management and copying is done properly by the provided code outside of the "`xxxx_forward()`" functions, and all you need to write in them is code that launches your kernel(s).
+**Note:** Your implementation needs to include the host code that launches your kernels, but you do NOT need to allocate/copy memory for the inputs/outputs. This means that you may assume memory management and copying is done properly by the provided code outside of the "`xxxx_forward()`" functions, and all you need to write in them is code that launches your kernel(s). You **should not** make changes to the function signatures of the provided "`xxxx_forward()`" **host functions**, but you may modify the **kernel function signatures** (or add additional kernels that your host functions calls) as needed. 
 
 **Important:** 
  - We expect you to make consistent and frequent pushes to your repository. This will help us understand and track your progress.
