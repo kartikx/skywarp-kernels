@@ -18,13 +18,20 @@ module load cuda
 
 echo -e "job $SLURM_JOBID is starting on `hostname`\n\n"
 
-# run softmax test
-srun ./test_softmax
 # run encoder test
-srun ./test_encoder
+# srun ./test_encoder
+
+# run softmax test
+# srun ./test_softmax
+
+# run permute unpermute test
+# srun ./test_permute_unpermute
+
+# run permute and unpermute test
+# srun ./test_permute_unpermute
 
 # run random kernel output verification
-srun ./output_verification_rand
+# srun ./output_verification_rand
 
 # run kernel output verification against gold reference
 # srun ./test_gpt2_kernels

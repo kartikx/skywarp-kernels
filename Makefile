@@ -39,6 +39,11 @@ test_softmax: test_softmax.cu $(KERNELS) $(CPU_KERNELS)
 	$(NVCC) $(CFLAGS) $(CUBLAS_INCLUDES) -c test_softmax.cu -o test_softmax.o
 	$(NVCC) $(CFLAGS) -o test_softmax test_softmax.o $(CUBLAS_LIBS)
 
+.test_permute_unpermute: test_permute_unpermute
+test_permute_unpermute: test_permute_unpermute.cu $(KERNELS) $(CPU_KERNELS)
+	$(NVCC) $(CFLAGS) $(CUBLAS_INCLUDES) -c test_permute_unpermute.cu -o test_permute_unpermute.o
+	$(NVCC) $(CFLAGS) -o test_permute_unpermute test_permute_unpermute.o $(CUBLAS_LIBS)
+
 # for milestone 3
 .local_attn_verify: local_attn_verify
 local_attn_verify: local_attn_verify.cu $(KERNELS)
