@@ -11,7 +11,7 @@ KERNELS = $(wildcard kernels/*.cuh)
 CPU_KERNELS = $(wildcard cpu_kernels/*.cuh)
 
 # Default target
-all: output_verification_rand test_gpt2 test_gpt2_kernels next_token_generation test_softmax
+all: output_verification_rand test_gpt2 test_gpt2_kernels next_token_generation test_softmax test_attention_kernels
 
 # Individual targets
 .output_verification_rand: output_verification_rand
@@ -39,6 +39,11 @@ test_softmax: test_softmax.cu $(KERNELS) $(CPU_KERNELS)
 	$(NVCC) $(CFLAGS) $(CUBLAS_INCLUDES) -c test_softmax.cu -o test_softmax.o
 	$(NVCC) $(CFLAGS) -o test_softmax test_softmax.o $(CUBLAS_LIBS)
 
+.test_attention_kernels: test_attention_kernels
+test_attention_kernels: test_attention_kernels.cu $(KERNELS) $(CPU_KERNELS)
+	$(NVCC) $(CFLAGS) $(CUBLAS_INCLUDES) -c test_attention_kernels.cu -o test_attention_kernels.o
+	$(NVCC) $(CFLAGS) -o test_attention_kernels test_attention_kernels.o $(CUBLAS_LIBS)
+
 # for milestone 3
 .local_attn_verify: local_attn_verify
 local_attn_verify: local_attn_verify.cu $(KERNELS)
@@ -47,6 +52,6 @@ local_attn_verify: local_attn_verify.cu $(KERNELS)
 
 # Clean target
 clean:
-	rm -f *.o output_verification_rand test_gpt2 model_output next_token_generation local_attn_verify test_softmax
+	rm -f *.o output_verification_rand test_gpt2 model_output next_token_generation local_attn_verify test_softmax test_attention_kernels
 
-.PHONY: all output_verification_rand model_output test_gpt2 test_gpt2_kernels next_token_generation local_attn_verify test_softmax clean
+.PHONY: all output_verification_rand model_output test_gpt2 test_gpt2_kernels next_token_generation local_attn_verify test_softmax test_attention_kernels clean
