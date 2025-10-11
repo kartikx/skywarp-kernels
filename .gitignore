@@ -15,6 +15,10 @@
 *.obj
 *.exe
 *.o
+test_attention
+test_permute_unpermute
+test_encoder
+test_softmax
 
 # log files
 *.log
