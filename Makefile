@@ -11,7 +11,7 @@ KERNELS = $(wildcard kernels/*.cuh)
 CPU_KERNELS = $(wildcard cpu_kernels/*.cuh)
 
 # Default target
-all: output_verification_rand test_gpt2 test_gpt2_kernels next_token_generation test_softmax test_attention_kernels
+all: output_verification_rand test_gpt2 test_gpt2_kernels next_token_generation test_softmax test_attention_kernels test_attention_forward
 
 # Individual targets
 .output_verification_rand: output_verification_rand
@@ -44,6 +44,11 @@ test_attention_kernels: test_attention_kernels.cu $(KERNELS) $(CPU_KERNELS)
 	$(NVCC) $(CFLAGS) $(CUBLAS_INCLUDES) -c test_attention_kernels.cu -o test_attention_kernels.o
 	$(NVCC) $(CFLAGS) -o test_attention_kernels test_attention_kernels.o $(CUBLAS_LIBS)
 
+.test_attention_forward: test_attention_forward
+test_attention_forward: test_attention_forward.cu $(KERNELS) $(CPU_KERNELS)
+	$(NVCC) $(CFLAGS) $(CUBLAS_INCLUDES) -c test_attention_forward.cu -o test_attention_forward.o
+	$(NVCC) $(CFLAGS) -o test_attention_forward test_attention_forward.o $(CUBLAS_LIBS)
+
 .test_permute_unpermute: test_permute_unpermute
 test_permute_unpermute: test_permute_unpermute.cu $(KERNELS) $(CPU_KERNELS)
 	$(NVCC) $(CFLAGS) $(CUBLAS_INCLUDES) -c test_permute_unpermute.cu -o test_permute_unpermute.o
@@ -57,6 +62,6 @@ local_attn_verify: local_attn_verify.cu $(KERNELS)
 
 # Clean target
 clean:
-	rm -f *.o output_verification_rand test_gpt2 model_output next_token_generation local_attn_verify test_softmax test_attention_kernels test_permute_unpermute
+	rm -f *.o output_verification_rand test_gpt2 model_output next_token_generation local_attn_verify test_softmax test_attention_kernels test_attention_forward test_permute_unpermute
 
-.PHONY: all output_verification_rand model_output test_gpt2 test_gpt2_kernels next_token_generation local_attn_verify test_softmax test_attention_kernels test_permute_unpermute clean
+.PHONY: all output_verification_rand model_output test_gpt2 test_gpt2_kernels next_token_generation local_attn_verify test_softmax test_attention_kernels test_attention_forward test_permute_unpermute clean

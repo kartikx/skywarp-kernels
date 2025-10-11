@@ -111,9 +111,10 @@ void attention_forward(float* out, float* qkvr, float* att, float* inp, int B, i
     k = qkvr + 1 * B * T * C;
     v = qkvr + 2 * B * T * C;
 
+    size_t permute_output_size = B * NH * T * HS;
     dim3 permuteBlockDim(PERMUTE_BLOCK_SIZE);
     dim3 permuteGridDim(CEIL_DIV(permute_output_size, PERMUTE_BLOCK_SIZE));
-    
+
     permute_kernel<<<permuteGridDim, permuteBlockDim>>>(q, k, v, inp, B, T, NH, HS);
 
     // Attention matmul: Q @ K^T
@@ -130,12 +131,10 @@ void attention_forward(float* out, float* qkvr, float* att, float* inp, int B, i
     // (B, NH, T, T) @ (B, NH, T, HS) -> (B, NH, T, HS)
     attn_matmul_kernel<<<B * NH, dim3(T, HS, 1)>>>(vaccum, att, v, B, NH, T, HS);
 
-    size_t permute_output_size = B * NH * T * HS;
-
     // Invoke Unpermute kernel at the end.
     dim3 unpermuteBlockDim(UNPERMUTE_BLOCK_SIZE);
     dim3 unpermuteGridDim(CEIL_DIV(permute_output_size, UNPERMUTE_BLOCK_SIZE));
-    unpermute_kernel<<<unpermuteGridDim, unpermuteBlockDim>>>(vacuum, out, B, T, NH, HS);
+    unpermute_kernel<<<unpermuteGridDim, unpermuteBlockDim>>>(vaccum, out, B, T, NH, HS);
 }
 
 #endif // __ATTENTION_CUH__
