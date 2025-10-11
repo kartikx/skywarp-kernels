@@ -5,15 +5,56 @@
 #include "../utils/cuda_utils.cuh"
 #include "softmax.cuh"
 
-__global__ void permute_kernel(float* q, float* k, float* v, const float* inp, int B, int N, int NH, int d) {
-    // Implement this
+#define PERMUTE_BLOCK_SIZE 256
+#define UNPERMUTE_BLOCK_SIZE 256
 
+// input: [B, T, 3*C]
+// input is q, k, v such that each is of size dimension C. Access B -> T -> BH -> D
+// d = HS = C/NH
+// We want to split it up by head such that the access is B -> NH -> T -> D.
+// B: Batch, T: Tokens, NH: Number of heads, d: Dimensionality of the heads. 
+__global__ void permute_kernel(float* q, float* k, float* v, const float* inp, int B, int T, int NH, int d) {
+    // We launch our grid to cover the output (permuted) This would be B -> NH -> T -> D
+    int output_idx = blockIdx.x * blockDim.x + threadIdx.x;
+
+    int d_ = output_idx % d;
+    int n = (output_idx / d) % T;
+    int nh_idx = (output_idx / (d * T)) % NH;
+    int b = (output_idx / (d * T * NH));
+
+    // Input follows the indexing scheme B -> T -> NH -> D
+    int input_idx = b * (T * 3 * NH * d) + n * (3 * NH * d) + nh_idx * d + d_;
+
+    // TODO - it should not happen, but if bugs arise we can also check input_idx to be in the range of input_size.
+    // int input_size = B * T * 3 * NH * d;
+
+    int output_size = B * T * NH * d;
+    if (output_idx < output_size) {
+        q[output_idx] = inp[input_idx];
+        k[output_idx] = inp[input_idx + (NH * d)];
+        v[output_idx] = inp[input_idx + (2 * NH * d)];
+    } 
 }
 
+__global__ void unpermute_kernel(float* inp, float *out, int B, int T, int NH, int d) {
+    // Linear index will be from 0 .. B * N * NH * d, which we treat as the output_index (unpermuted) (B -> N -> NH -> d)
+    // Output index = b * (B * N * NH * d) + n * (NH * d) + (nh_idx * d) + d_
+    // Input index is permuted (B -> NH -> N -> D)
 
-__global__ void unpermute_kernel(float* inp, float *out, int B, int N, int NH, int d) {
-    // Implement this
+    int output_idx = blockIdx.x * blockDim.x + threadIdx.x;
 
+    int d_ = output_idx % d;
+    int nh_idx = (output_idx / d) % NH;
+    int n = (output_idx / (d * NH)) % T;
+    int b = output_idx / (d * NH * T);
+
+    int input_idx = b * (NH * T * d) + nh_idx * (T * d) + n * (d) + d_;
+
+    size_t input_size = B * T * NH * d;
+    size_t output_size = input_size;
+    if (output_idx < output_size && input_idx < input_size) {
+        out[output_idx] = inp[input_idx];
+    }
 }
 
 // q and k are (B, NH, T, HS)
@@ -70,56 +111,31 @@ void attention_forward(float* out, float* qkvr, float* att, float* inp, int B, i
     k = qkvr + 1 * B * T * C;
     v = qkvr + 2 * B * T * C;
 
-    // TODO: Add kernel launch configuration when permute_kernel is implemented
-    // permute_kernel<<<...>>>(q, k, v, inp, B, T, NH, HS);
+    dim3 permuteBlockDim(PERMUTE_BLOCK_SIZE);
+    dim3 permuteGridDim(CEIL_DIV(permute_output_size, PERMUTE_BLOCK_SIZE));
+    
+    permute_kernel<<<permuteGridDim, permuteBlockDim>>>(q, k, v, inp, B, T, NH, HS);
 
     // Attention matmul: Q @ K^T
     // Compute pre-attention scores (B, NH, T, T)
     float* preatt = inp;
-    // for (int b = 0; b < B; b++) {
-    //     for (int nh = 0; nh < NH; nh++) {
-    //         for (int t1 = 0; t1 < T; t1++) {
-    //             for (int t2 = 0; t2 < T; t2++) {
-    //                 float sum = 0.0f;
-    //                 for (int hs = 0; hs < HS; hs++) {
-    //                    sum += k[b * NH * T * HS + nh * T * HS + t2 * HS + hs] * 
-    //                            q[b * NH * T * HS + nh * T * HS + t1 * HS + hs];
-    //                 }
-    //                 preatt[b * NH * T * T + nh * T * T + t1 * T + t2] = sum;
-    //             }
-    //         }
-    //     }
-    // }
     pre_attn_kernel<<<B * NH, dim3(T, T, 1)>>>(preatt, q, k, B, NH, T, HS);
     
     // perform row-wise softmax
     float scale = 1.0 / sqrtf(HS);
-    // softmax_forward_cpu(att, scale, preatt, B * NH, T);
     softmax_forward_kernel<<<B * NH, T>>>(att, scale, preatt, B * NH, T);
 
     float* vaccum = inp;
     // Attention matmul: P @ V, where P holds the attention probabilities
     // (B, NH, T, T) @ (B, NH, T, HS) -> (B, NH, T, HS)
-    // for (int b = 0; b < B; ++b) {
-    //     for (int nh = 0; nh < NH; ++nh) {
-    //         for (int t = 0; t < T; ++t) {
-    //             for (int hs = 0; hs < HS; ++hs) {
-    //                 float sum = 0.0f;
-    //                 for (int t2 = 0; t2 < T; ++t2) {
-    //                     sum += att[b * NH * T * T + nh * T * T + t * T + t2] *
-    //                         v[b * NH * T * HS + nh * T * HS + t2 * HS + hs];
-    //                 }
-    //                 vaccum[b * NH * T * HS + nh * T * HS + t * HS + hs] = sum;
-    //             }
-    //         }
-    //     }
-    // }
-
     attn_matmul_kernel<<<B * NH, dim3(T, HS, 1)>>>(vaccum, att, v, B, NH, T, HS);
 
-    // TODO: Add kernel launch configuration when unpermute_kernel is implemented
-    // // unpermute_kernel_cpu(vaccum, out, B, T, NH, HS);
-    // unpermute_kernel<<<...>>>(vaccum, out, B, T, NH, HS);
+    size_t permute_output_size = B * NH * T * HS;
+
+    // Invoke Unpermute kernel at the end.
+    dim3 unpermuteBlockDim(UNPERMUTE_BLOCK_SIZE);
+    dim3 unpermuteGridDim(CEIL_DIV(permute_output_size, UNPERMUTE_BLOCK_SIZE));
+    unpermute_kernel<<<unpermuteGridDim, unpermuteBlockDim>>>(vacuum, out, B, T, NH, HS);
 }
 
 #endif // __ATTENTION_CUH__

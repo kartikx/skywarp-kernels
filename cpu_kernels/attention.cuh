@@ -12,21 +12,25 @@
 #include <math.h>
 #include <float.h>
 
-// input: partitioned q, k, v
-// d = HS = C/NH
-// input: [B, T, 3*C]
+
 void permute_kernel_cpu(float* q, float* k, float* v,
                         const float* inp,
                         int B, int T, int NH, int d) {
     // iterate through each dimension in the [B, T, NH, d] space.
     // originally, your qkv are combined across all heads.
     // permute makes it so that you organize it by head.
+    // here we are iterating according to the new matrices that we are creating.
     for (int b = 0; b < B; ++b) {
         for (int nh_idx = 0; nh_idx < NH; ++nh_idx) {
             for (int n = 0; n < T; ++n) {
                 for (int d_ = 0; d_ < d; ++d_) {
+                    // NH * d = C. The dimension of Q for one head is [B, T, C/NH] = [B, T, d]
                     int inp_idx = (b * T * 3 * NH * d) + (n * 3 * NH * d) + (0 * NH * d) + (nh_idx * d) + d_;
+                    // This time, we have batch then head then token then value.
+                    // This is because we are splitting q,k,v across heads. different tokens should appear contiguously.
                     q[b * NH * T * d + nh_idx * T * d + n * d + d_] = inp[inp_idx];
+                    // You are just adding "C" here, because Q,K,V are grouped by B and then T, inp_index is already at the correct
+                    // batch and token.
                     k[b * NH * T * d + nh_idx * T * d + n * d + d_] = inp[inp_idx + NH * d];
                     v[b * NH * T * d + nh_idx * T * d + n * d + d_] = inp[inp_idx + 2 * (NH * d)];
                 }
@@ -35,6 +39,7 @@ void permute_kernel_cpu(float* q, float* k, float* v,
     }
 }
 
+// The input is <B, NH, T, HS> which we want to convert into <B, T, NH, HS>
 void unpermute_kernel_cpu(float* inp, float* out, int B, int T, int NH, int d) {
     for (int b = 0; b < B; ++b) {
         for (int n = 0; n < T; ++n) {
@@ -84,6 +89,8 @@ void softmax_forward_cpu(float* out, float inv_temperature, const float* inp, in
     }
 }
 
+// inp -> initially stores the output from the previous matmul layer
+// qkvr is empty, but after permute will store the permuted q,k,v matrices.
 void attention_forward_cpu(float* out, float* qkvr, float* att,
                            float* inp,
                            int B, int T, int C, int NH) {
@@ -101,6 +108,18 @@ void attention_forward_cpu(float* out, float* qkvr, float* att,
     k = qkvr + 1 * B * T * C;
     v = qkvr + 2 * B * T * C;
 
+    /*
+    This separates
+    
+    C                    C                C
+    <-------Q--------><-------K--------><-------V-------->
+
+    into
+
+    C/h         C/h       C/h      
+    <---Q---><---K---><---V---><---Q---><---K---><---V--->
+
+    */
     permute_kernel_cpu(q, k, v, inp, B, T, NH, HS);
 
     // Attention matmul: Q @ K^T
