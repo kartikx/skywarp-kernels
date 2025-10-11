@@ -48,7 +48,12 @@ void unpermute_kernel_cpu(float* inp, float* out, int B, int T, int NH, int d) {
     }
 }
 
-
+// input: [N, T, T]
+// output: [N, T, T]
+// for each T by T matrix in the output, 
+// only the upper triangular part is modified
+// as this softmax is used for causal self-attention
+// why minus maxval? safe softmax
 void softmax_forward_cpu(float* out, float inv_temperature, const float* inp, int N, int T) {
     for (int idx = 0; idx < N * T; ++idx) {
         // The thread's position in its current row

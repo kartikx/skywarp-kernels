@@ -18,6 +18,8 @@ module load cuda
 
 echo -e "job $SLURM_JOBID is starting on `hostname`\n\n"
 
+# run softmax test
+srun ./test_softmax
 # run encoder test
 srun ./test_encoder
 
