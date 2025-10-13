@@ -28,8 +28,11 @@ echo -e "job $SLURM_JOBID is starting on `hostname`\n\n"
 # echo "Attention kernel test output saved to test_attention_kernels.log" 
 
 # run attention forward test
-srun ./test_attention_forward > test_attention_forward.log 2>&1
-echo "Attention forward test output saved to test_attention_forward.log" 
+# srun ./test_attention_forward > test_attention_forward.log 2>&1
+# echo "Attention forward test output saved to test_attention_forward.log" 
+
+srun ./test_gpt2_kernels > test_gpt2_kernels.log 2>&1
+srun ./test_gpt2 > test_gpt2.log 2>&1
 
 # # run permute unpermute test
 # srun ./test_permute_unpermute

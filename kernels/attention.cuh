@@ -7,6 +7,7 @@
 
 #define PERMUTE_BLOCK_SIZE 256
 #define UNPERMUTE_BLOCK_SIZE 256
+#define ATTN_TILE_SIZE 32  // Tile size for attention kernels (32x32 = 1024 threads max)
 
 // input: [B, T, 3*C]
 // input is q, k, v such that each is of size dimension C. Access B -> T -> BH -> D
@@ -59,14 +60,21 @@ __global__ void unpermute_kernel(float* inp, float *out, int B, int T, int NH, i
 
 // q and k are (B, NH, T, HS)
 // preatt is (B, NH, T, T)
-// launched with grid(B * NH, 1, 1) and block(T, T, 1)
+// Tiled version: launched with grid(B * NH, CEIL_DIV(T, TILE), CEIL_DIV(T, TILE)) and block(TILE, TILE)
 // consider when B = NH = 1, Q is (T, HS), K is (T, HS), preatt is [T, T]
 // out[i, j] = (sum over k = 0 to k = HS-1) Q[i, k] * K^T[k, j]
 //           = (sum over k = 0 to k = HS-1) Q[i, k] * K[j, k]
 __global__ void pre_attn_kernel(float* preatt, float* q, float* k, int B, int NH, int T, int HS) {
     int batch_idx = blockIdx.x;
-    int x = threadIdx.x;
-    int y = threadIdx.y;
+    // Compute global x, y from block and thread indices
+    int x = blockIdx.y * blockDim.x + threadIdx.x;
+    int y = blockIdx.z * blockDim.y + threadIdx.y;
+    
+    // Boundary check
+    if (x >= T || y >= T) {
+        return;
+    }
+    
     float* q_start = q + batch_idx * T * HS + x * HS;
     float* k_start = k + batch_idx * T * HS + y * HS;
     float sum = 0.0f;
@@ -79,13 +87,20 @@ __global__ void pre_attn_kernel(float* preatt, float* q, float* k, int B, int NH
 // Attention matmul: P @ V, where P holds the attention probabilities
 // (B, NH, T, T) @ (B, NH, T, HS) -> (B, NH, T, HS)
 //          att  @ v -> vaccum
-// launched with grid(B * NH, 1, 1) and block(T, HS, 1)
+// Tiled version: launched with grid(B * NH, CEIL_DIV(T, TILE), CEIL_DIV(HS, TILE)) and block(TILE, TILE)
 // consider when B = NH = 1, att is (T, T), v is (T, HS)
-// out[i, j] = (sum over k = 0 to k = HS-1) att[i, k] * v[k, j]
+// out[i, j] = (sum over k = 0 to k = T-1) att[i, k] * v[k, j]
 __global__ void attn_matmul_kernel(float* vaccum, float* att, float* v, int B, int NH, int T, int HS) {
     int batch_idx = blockIdx.x;
-    int x = threadIdx.x;
-    int y = threadIdx.y;
+    // Compute global x (row in T), y (col in HS) from block and thread indices
+    int x = blockIdx.y * blockDim.x + threadIdx.x;
+    int y = blockIdx.z * blockDim.y + threadIdx.y;
+    
+    // Boundary check
+    if (x >= T || y >= HS) {
+        return;
+    }
+    
     float* att_row_start = att + batch_idx * T * T + x * T;
     float* v_batch_start = v + batch_idx * T * HS;
     float sum = 0.0f;
@@ -120,7 +135,11 @@ void attention_forward(float* out, float* qkvr, float* att, float* inp, int B, i
     // Attention matmul: Q @ K^T
     // Compute pre-attention scores (B, NH, T, T)
     float* preatt = inp;
-    pre_attn_kernel<<<B * NH, dim3(T, T, 1)>>>(preatt, q, k, B, NH, T, HS);
+    dim3 preatt_block(ATTN_TILE_SIZE, ATTN_TILE_SIZE);
+    dim3 preatt_grid(B * NH, CEIL_DIV(T, ATTN_TILE_SIZE), CEIL_DIV(T, ATTN_TILE_SIZE));
+    pre_attn_kernel<<<preatt_grid, preatt_block>>>(preatt, q, k, B, NH, T, HS);
+    cudaCheck(cudaGetLastError());
+    cudaCheck(cudaDeviceSynchronize());
     
     // perform row-wise softmax
     float scale = 1.0 / sqrtf(HS);
@@ -129,12 +148,19 @@ void attention_forward(float* out, float* qkvr, float* att, float* inp, int B, i
     float* vaccum = inp;
     // Attention matmul: P @ V, where P holds the attention probabilities
     // (B, NH, T, T) @ (B, NH, T, HS) -> (B, NH, T, HS)
-    attn_matmul_kernel<<<B * NH, dim3(T, HS, 1)>>>(vaccum, att, v, B, NH, T, HS);
+    dim3 attn_matmul_block(ATTN_TILE_SIZE, ATTN_TILE_SIZE);
+    dim3 attn_matmul_grid(B * NH, CEIL_DIV(T, ATTN_TILE_SIZE), CEIL_DIV(HS, ATTN_TILE_SIZE));
+    attn_matmul_kernel<<<attn_matmul_grid, attn_matmul_block>>>(vaccum, att, v, B, NH, T, HS);
+    cudaCheck(cudaGetLastError());
+    cudaCheck(cudaDeviceSynchronize());
 
     // Invoke Unpermute kernel at the end.
     dim3 unpermuteBlockDim(UNPERMUTE_BLOCK_SIZE);
     dim3 unpermuteGridDim(CEIL_DIV(permute_output_size, UNPERMUTE_BLOCK_SIZE));
     unpermute_kernel<<<unpermuteGridDim, unpermuteBlockDim>>>(vaccum, out, B, T, NH, HS);
+
+    cudaCheck(cudaGetLastError());
+    cudaCheck(cudaDeviceSynchronize());
 }
 
 #endif // __ATTENTION_CUH__
