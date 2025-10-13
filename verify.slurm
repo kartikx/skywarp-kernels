@@ -18,16 +18,23 @@ module load cuda
 
 echo -e "job $SLURM_JOBID is starting on `hostname`\n\n"
 
-# run encoder test
+# # run softmax test
+# srun ./test_softmax
+# # run encoder test
 # srun ./test_encoder
 
-# run softmax test
-# srun ./test_softmax
+# # run attention sub-kernel unit tests
+# srun ./test_attention_kernels > test_attention_kernels.log 2>&1
+# echo "Attention kernel test output saved to test_attention_kernels.log" 
 
-# run permute unpermute test
-# srun ./test_permute_unpermute
+# run attention forward test
+# srun ./test_attention_forward > test_attention_forward.log 2>&1
+# echo "Attention forward test output saved to test_attention_forward.log" 
 
-# run permute and unpermute test
+srun ./test_gpt2_kernels > test_gpt2_kernels.log 2>&1
+srun ./test_gpt2 > test_gpt2.log 2>&1
+
+# # run permute unpermute test
 # srun ./test_permute_unpermute
 
 # run random kernel output verification

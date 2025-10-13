@@ -63,7 +63,7 @@ int main(int argc, char *argv[]) {
     // setup cuBLAS and cuBLASLt
     cublasCheck(cublasCreate(&cublas_handle));
     int enable_tf32 = 0;
-    // enable_tf32 = deviceProp.major >= 8 ? 1 : 0;
+    enable_tf32 = deviceProp.major >= 8 ? 1 : 0;
     printf("test-gpt2-kernels - TF32 Mode is turned %s\n", enable_tf32 ? "ON." : "OFF.");
     cublas_compute_type = enable_tf32 ? CUBLAS_COMPUTE_32F_FAST_TF32 : CUBLAS_COMPUTE_32F;
     cublasMath_t cublas_math_mode = enable_tf32 ? CUBLAS_TF32_TENSOR_OP_MATH : CUBLAS_DEFAULT_MATH;
