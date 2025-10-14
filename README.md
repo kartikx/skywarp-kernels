@@ -118,7 +118,7 @@ All deliverables are due at **11:59 PM US Central Time** on the due date for eac
 
 As part of this project, all team members are required to attend a demo meeting after every milestone is due. At a demo, you are required to answer questions regarding each milestone to demonstrate your understanding of the milestone contents. Each member is responsible for all the topics covered in the milestone, and questions will be asked individually without help from other team members. We also reserve the right to ask additional questions regarding code that you have written, in which case the team can answer together. Each demo will last approximately 15-20 minutes. 
 
-Demo questions are conceptual (minimal/no calculations needed). Make sure you are familiar with **all parts** of the milestone before the demo. Each team member's demo grade will depend on both the correctness of their own answer, as well as their teammates' answers. **In other words, to receive full credit for a demo, every member needs to correctly answer their question.** *Partial credit will be given if you answered your demo question correctly, but one or more of your teammates did not.* (If you answered your question incorrectly, you will receive a zero for your demo grade in that milestone)
+Demo questions are conceptual, which means you will need to understand why each kernel/optimization is written a specific way and how they all work together. The demo questions will involve little to no calculations. Make sure you are familiar with **all parts** of the milestone before the demo. Each team member's demo grade will depend on both the correctness of their own answer, as well as their teammates' answers. **In other words, to receive full credit for a demo, every member needs to correctly answer their question.** *Partial credit will be given if you answered your demo question correctly, but one or more of your teammates did not.* (If you answered your question incorrectly, you will receive a zero for your demo grade in that milestone)
 
 Demos will always take place on the Monday after each milestone deadline. Each team will need to sign up for one demo slot using a Google Sheet, which we will release closer to the demo date. If any member(s) of the team cannot attend the demo on the scheduled date for any reason, please reach out to GPT Project course staff as soon as possible.
 
@@ -130,19 +130,19 @@ Demos will always take place on the Monday after each milestone deadline. Each t
 
 All demos are in-person in **NCSA Room 2000**. Please show up on time for the demo slot you signed up for and do not congregate and/or make loud conversations outside the room as there are NCSA staff offices around. 
 
-*Also make sure to arrive early for your first demo, you may find it difficult to locate Room 3105 if you're not already familiar with the NCSA building layout.*
+*Also make sure to arrive early for your first demo, you may find it difficult to locate Room 2000 if you're not already familiar with the NCSA building layout.*
 
 ## Grading Rubric
 
 1. Milestone 1 ( 17% )
    - Baseline Implementation Correctness ( 12% )
    - M1 Demo ( 5% )
-2. Milestone 2 ( 28% )
-   - M2 Required Optimizations Correctness  ( 15% )
+2. Milestone 2 ( 31% )
+   - M2 Required Optimizations Correctness  ( 18% )
    - Profiling Report and Optimization Proposal ( 8% )
    - M2 Demo ( 5% )
-3. Milestone 3 ( 50% )
-   - M3 Required Optimizations Correctness ( 20% )
+3. Milestone 3 ( 47% )
+   - M3 Required Optimizations Correctness ( 17% )
    - Proposed Optimizations Code Correctness ( 10% )
    - Final Report ( 15% )
    - M3 Demo ( 5% )
