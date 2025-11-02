@@ -8,7 +8,27 @@
 
 #define TILE_SIZE 16
 
+#define TILE_T 2
+#define TILE_U 2
+#define TILE_S 2
+
 #define DEBUG false
+
+// A @ B = C
+__global__ void matmul_forward_simple_kernel(float* C, const float* A, const float* B, int A_rows, int A_cols, int B_rows, int B_cols, int C_rows, int C_cols) {
+    // TODO Implement matmul_forward via register + shmem tiling.
+
+    int row = blockIdx.y * blockDim.y + threadIdx.y;
+    int col = blockIdx.x * blockDim.x + threadIdx.x;
+  
+    if (row < C_rows && col < C_cols ) {
+      float sum = 0.0;
+      for (int i=0; i<A_cols; i++) {
+        sum += A[row*A_cols+i] * B[i*B_cols + col];
+      }
+      C[row*C_cols + col] = sum;
+    }
+}
 
 // TODO Use joint register tiling.
 __global__ void matmul_forward_kernel(float* out, const float* inp, const float* weight, const float* bias, int B, int T, int C, int OC) {
@@ -140,6 +160,13 @@ void matmul_forward(float* out, const float* inp, const float* weight, const flo
 
     matmul_forward_kernel<<<gridDim, blockDim>>>(out, inp, weight, bias, B, T, C, OC);
     cudaDeviceSynchronize();
+}
+
+void matmul_forward_simple(float *out, float *A_d, float *B_d, int A, int B, int C) {
+    dim3 blockDim(16, 16, 1);
+    dim3 gridDim(CEIL_DIV(C,16), CEIL_DIV(A,16), 1);
+
+    matmul_forward_simple_kernel<<<gridDim, blockDim>>>(out, A_d, B_d, A, B, B, C, A, C);
 }
 
 #endif // __MATMUL_KERNEL_CUH__

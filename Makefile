@@ -15,6 +15,7 @@ endif
 # Kernel files
 KERNELS = $(wildcard kernels/*.cuh)
 CPU_KERNELS = $(wildcard cpu_kernels/*.cuh)
+KERNELS_REQ_0 = $(wildcard kernels_req_0/*.cuh)
 
 # Default target
 all: output_verification_rand test_gpt2 test_gpt2_kernels next_token_generation test_softmax test_attention_kernels test_attention_forward
@@ -26,12 +27,12 @@ output_verification_rand: output_verification_rand.cu $(KERNELS) $(CPU_KERNELS)
 	$(NVCC) $(CFLAGS) -o output_verification_rand output_verification_rand.o $(CUBLAS_LIBS)
 
 .test_gpt2: test_gpt2
-test_gpt2: test_gpt2.cu $(KERNELS)
+test_gpt2: test_gpt2.cu $(KERNELS) $(KERNELS_REQ_0)
 	$(NVCC) $(CFLAGS) $(CUBLAS_INCLUDES) -c test_gpt2.cu -o test_gpt2.o
 	$(NVCC) $(CFLAGS) -o test_gpt2 test_gpt2.o $(CUBLAS_LIBS)
 
 .test_gpt2_kernels: test_gpt2_kernels
-test_gpt2_kernels: test_gpt2_kernels.cu $(KERNELS)
+test_gpt2_kernels: test_gpt2_kernels.cu $(KERNELS) $(KERNELS_REQ_0)
 	$(NVCC) $(CFLAGS) $(CUBLAS_INCLUDES) -c test_gpt2_kernels.cu -o test_gpt2_kernels.o
 	$(NVCC) $(CFLAGS) -o test_gpt2_kernels test_gpt2_kernels.o $(CUBLAS_LIBS)
 
@@ -59,6 +60,11 @@ test_attention_forward: test_attention_forward.cu $(KERNELS) $(CPU_KERNELS)
 test_permute_unpermute: test_permute_unpermute.cu $(KERNELS) $(CPU_KERNELS)
 	$(NVCC) $(CFLAGS) $(CUBLAS_INCLUDES) -c test_permute_unpermute.cu -o test_permute_unpermute.o
 	$(NVCC) $(CFLAGS) -o test_permute_unpermute test_permute_unpermute.o $(CUBLAS_LIBS)
+
+.test_matmul: test_matmul
+test_matmul: test_matmul.cu $(KERNELS) $(CPU_KERNELS) $(KERNELS_REQ_0)
+	$(NVCC) $(CFLAGS) $(CUBLAS_INCLUDES) -c test_matmul.cu -o test_matmul.o
+	$(NVCC) $(CFLAGS) -o test_matmul test_matmul.o $(CUBLAS_LIBS)
 
 # for milestone 3
 .local_attn_verify: local_attn_verify

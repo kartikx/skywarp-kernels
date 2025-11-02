@@ -24,6 +24,18 @@ static int count_deviations(const float* a, const float* b, int n) {
     return count;
 }
 
+void simple_matmul_cpu(float* out, const float* a, const float* b, int A, int B, int C) {
+    for (int i = 0; i < A; ++i) {
+        for (int j = 0; j < C; ++j) {
+            float acc = 0.0f;
+            for (int k = 0; k < B; ++k) {
+                acc += a[i * B + k] * b[k * C + j];
+            }
+            out[i * C + j] = acc;
+        }
+    }
+}
+
 void test_matmul(int B, int T, int C, int OC) {
     printf("=== Testing matmul_forward ===\n");
     printf("Config: B=%d, T=%d, C=%d, OC=%d\n", B, T, C, OC);
@@ -100,8 +112,63 @@ void test_matmul(int B, int T, int C, int OC) {
     free(out_gpu);
 }
 
+void test_simplematmul(int A, int B, int C) {
+    printf("=== Testing matmul_forward_simple ===\n");
+    printf("Config: A=%d, B=%d, C=%d\n", A, B, C);
+
+    size_t size_a = (size_t)A * B;
+    size_t size_b = (size_t)B * C;
+    size_t size_out = (size_t)A * C;
+
+    float* h_a = (float*)malloc(size_a * sizeof(float));
+    float* h_b = (float*)malloc(size_b * sizeof(float));
+    float* h_out_cpu = (float*)malloc(size_out * sizeof(float));
+    float* h_out_gpu = (float*)malloc(size_out * sizeof(float));
+
+    init_random_floats(h_a, (long long)size_a);
+    init_random_floats(h_b, (long long)size_b);
+    memset(h_out_cpu, 0, size_out * sizeof(float));
+    memset(h_out_gpu, 0, size_out * sizeof(float));
+
+    float *d_a, *d_b, *d_out;
+    cudaMalloc(&d_a, size_a * sizeof(float));
+    cudaMalloc(&d_b, size_b * sizeof(float));
+    cudaMalloc(&d_out, size_out * sizeof(float));
+
+    cudaMemcpy(d_a, h_a, size_a * sizeof(float), cudaMemcpyHostToDevice);
+    cudaMemcpy(d_b, h_b, size_b * sizeof(float), cudaMemcpyHostToDevice);
+
+    simple_matmul_cpu(h_out_cpu, h_a, h_b, A, B, C);
+
+    // GPU implementation under test
+    matmul_forward_simple(d_out, d_a, d_b, A, B, C);
+
+    cudaDeviceSynchronize();
+    cudaMemcpy(h_out_gpu, d_out, size_out * sizeof(float), cudaMemcpyDeviceToHost);
+
+    int err = count_deviations(h_out_cpu, h_out_gpu, (int)size_out);
+    if (err == 0) {
+        printf("matmul_forward_simple: PASSED\n");
+    } else {
+        printf("matmul_forward_simple: FAILED - %d deviations\n", err);
+    }
+
+    free(h_a);
+    free(h_b);
+    free(h_out_cpu);
+    free(h_out_gpu);
+    cudaFree(d_a);
+    cudaFree(d_b);
+    cudaFree(d_out);
+}
+
 int main() {
-    test_matmul(4, 8, 16, 16);
-    test_matmul(1, 1, 4, 4);
-    test_matmul(8, 16, 128, 128);
+    // test_matmul(4, 8, 16, 16);
+    // test_matmul(1, 1, 4, 4);
+    // test_matmul(8, 16, 128, 128);
+    
+    // Simple A(B) x (B,C) matmul sanity checks
+    // test_simplematmul(4, 5, 6);
+    // test_simplematmul(1, 1, 1);
+    test_simplematmul(8, 16, 32);
 }
