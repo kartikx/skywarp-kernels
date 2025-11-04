@@ -8,7 +8,8 @@
 
 void init_random_floats(float* data, long long size) {
     for (long long i = 0; i < size; i++) {
-        data[i] = (float)rand() / (float)RAND_MAX;
+        // data[i] = (float)rand() / (float)RAND_MAX;
+        data[i] = i+1;
     }
 }
 
@@ -17,7 +18,7 @@ static int count_deviations(const float* a, const float* b, int n) {
     for (int i = 0; i < n; ++i) {
         float d = fabsf(a[i] - b[i]);
         if (d > 0.01f) {
-            // printf("[%d] Expected %f Got %f\n", i, a[i], b[i]);
+            printf("[%d] Expected %f Got %f\n", i, a[i], b[i]);
             count++;
         }
     }
@@ -130,6 +131,22 @@ void test_simplematmul(int A, int B, int C) {
     memset(h_out_cpu, 0, size_out * sizeof(float));
     memset(h_out_gpu, 0, size_out * sizeof(float));
 
+    // printf("Matrix A (h_a):\n");
+    // for (int i = 0; i < A; ++i) {
+    //     for (int j = 0; j < B; ++j) {
+    //         printf("%f ", h_a[i * B + j]);
+    //     }
+    //     printf("\n");
+    // }
+
+    // printf("Matrix B (h_b):\n");
+    // for (int i = 0; i < B; ++i) {
+    //     for (int j = 0; j < C; ++j) {
+    //         printf("%f ", h_b[i * C + j]);
+    //     }
+    //     printf("\n");
+    // }
+
     float *d_a, *d_b, *d_out;
     cudaMalloc(&d_a, size_a * sizeof(float));
     cudaMalloc(&d_b, size_b * sizeof(float));
@@ -168,7 +185,23 @@ int main() {
     // test_matmul(8, 16, 128, 128);
     
     // Simple A(B) x (B,C) matmul sanity checks
-    // test_simplematmul(4, 5, 6);
-    // test_simplematmul(1, 1, 1);
-    test_simplematmul(8, 16, 32);
+    test_simplematmul(4, 5, 6);
+    test_simplematmul(1, 1, 1);
+    test_simplematmul(8, 8, 8);
+    test_simplematmul(16, 32, 64);
+    test_simplematmul(20, 30, 50);
+
+    // Edge coverage for non-divisible tiling (TSZ_ROWS=4, TSZ_STRIPS=2, TSZ_COLS=2)
+    // - All three remainders (A%4!=0, B%2!=0, C%2!=0)
+    test_simplematmul(3, 5, 7);
+    // - K remainder only (B%2!=0)
+    test_simplematmul(4, 3, 2);
+    // - Row and col remainders (A%4!=0, C%2!=0)
+    test_simplematmul(5, 8, 3);
+    // - All small with remainders
+    test_simplematmul(5, 3, 3);
+    // - Very narrow output (C=1) to stress right-edge store guards
+    test_simplematmul(7, 9, 1);
+    // - Larger mixed, all not cleanly divisible
+    test_simplematmul(33, 65, 17);
 }

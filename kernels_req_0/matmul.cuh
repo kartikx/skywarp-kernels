@@ -31,7 +31,7 @@ __global__ void matmul_forward_simple_kernel(float* C, const float* A, const flo
     int btile_col = tid % TSZ_COLS;
 
     // Output row and col of the first entry that will be stored by this thread.
-    int blocks_per_row = C_cols / TSZ_COLS;
+    int blocks_per_row = CEIL_DIV(C_cols, TSZ_COLS);
     // TODO - this depends on how you launch your kernel.
     int output_row = (blockIdx.x / blocks_per_row) * TSZ_ROWS + threadIdx.x;
     int output_col = blockIdx.x % blocks_per_row * TSZ_COLS;
@@ -44,14 +44,25 @@ __global__ void matmul_forward_simple_kernel(float* C, const float* A, const flo
     for (int k=0; k<A_cols; k+=TSZ_STRIPS) {
         // Load a_regs
         // TODO - add null checks here.
-        for (int i=0; i<TSZ_STRIPS; i++) {
-            a_regs[i] = A[output_row * A_cols + (k+i)];
+        if (output_row < A_rows) {
+            for (int i=0; i<TSZ_STRIPS; i++) {
+                int k_i = k + i;
+                a_regs[i] = (k_i < A_cols) ? A[output_row * A_cols + k_i] : 0.0f;
+            }
+        } else {
+            for (int i=0; i<TSZ_STRIPS; i++) {
+                a_regs[i] = 0.0f;
+            }
         }
 
         // Load b_shared
-        // TODO - should add null checking here.
-        b_shared[btile_row][btile_col] = B[(k+btile_row) * B_cols + (output_col + btile_col)];
-    
+        // TODO - we can create variables for the indices.
+        if (k+btile_row < B_rows && output_col + btile_col < B_cols) {
+            b_shared[btile_row][btile_col] = B[(k+btile_row) * B_cols + (output_col + btile_col)];
+        } else {
+            b_shared[btile_row][btile_col] = 0.0f;
+        }
+
         __syncthreads();
 
         for (int i=0; i<TSZ_COLS; i++) {
@@ -89,9 +100,13 @@ __global__ void matmul_forward_simple_kernel(float* C, const float* A, const flo
             }
         }
 
-    // TODO - add null checks
-    for (int i=0; i<TSZ_COLS; i++) {
-        C[output_row * C_cols + (output_col + i)] = out_regs[i];
+    if (output_row < C_rows && output_col < C_cols) {
+        for (int i=0; i<TSZ_COLS; i++) {
+            int store_col = output_col + i;
+            if (store_col < C_cols) {
+                C[output_row * C_cols + store_col] = out_regs[i];
+            }
+        }
     }
 
     /*
@@ -243,7 +258,10 @@ void matmul_forward(float* out, const float* inp, const float* weight, const flo
 
 void matmul_forward_simple(float *out, float *A_d, float *B_d, int A, int B, int C) {
     dim3 blockDim(TSZ_ROWS, 1, 1);
-    dim3 gridDim(CEIL_DIV(A * C, TSZ_ROWS * TSZ_COLS), 1, 1);
+    // 1D grid, laid out as blocks_per_col x blocks_per_row
+    int blocks_per_row = CEIL_DIV(C, TSZ_COLS);
+    int blocks_per_col = CEIL_DIV(A, TSZ_ROWS);
+    dim3 gridDim(blocks_per_row * blocks_per_col, 1, 1);
 
     matmul_forward_simple_kernel<<<gridDim, blockDim>>>(out, A_d, B_d, A, B, B, C, A, C);
 }
