@@ -8,16 +8,94 @@
 
 #define TILE_SIZE 16
 
-#define TILE_T 2
-#define TILE_U 2
-#define TILE_S 2
+#define TSZ_STRIPS 2
+#define TSZ_COLS 2
+#define TSZ_ROWS 4
 
 #define DEBUG false
 
+// TODO define macro for tid bid check and debug
+
 // A @ B = C
+// TODO - launch blockDim = <TSZ_ROWS, 1, 1> gridDim = (divide total elements / TSZ_ROWS * TSZ_COLS)
 __global__ void matmul_forward_simple_kernel(float* C, const float* A, const float* B, int A_rows, int A_cols, int B_rows, int B_cols, int C_rows, int C_cols) {
     // TODO Implement matmul_forward via register + shmem tiling.
+    __shared__ float b_shared[TSZ_STRIPS][TSZ_COLS];
+    float a_regs[TSZ_STRIPS];
+    float out_regs[TSZ_COLS] = {0.0f};
 
+    // 1D indexing.
+    int tid = threadIdx.x;
+
+    int btile_row = tid / TSZ_COLS;
+    int btile_col = tid % TSZ_COLS;
+
+    // Output row and col of the first entry that will be stored by this thread.
+    int blocks_per_row = C_cols / TSZ_COLS;
+    // TODO - this depends on how you launch your kernel.
+    int output_row = (blockIdx.x / blocks_per_row) * TSZ_ROWS + threadIdx.x;
+    int output_col = blockIdx.x % blocks_per_row * TSZ_COLS;
+
+    // TODO print out what each thread is going to calculate.
+
+    // int phases = CEIL_DIV(A_COLS, TSZ_STRIPS);
+
+    // k is always at the offset from which you start reading into A_regs
+    for (int k=0; k<A_cols; k+=TSZ_STRIPS) {
+        // Load a_regs
+        // TODO - add null checks here.
+        for (int i=0; i<TSZ_STRIPS; i++) {
+            a_regs[i] = A[output_row * A_cols + (k+i)];
+        }
+
+        // Load b_shared
+        // TODO - should add null checking here.
+        b_shared[btile_row][btile_col] = B[(k+btile_row) * B_cols + (output_col + btile_col)];
+    
+        __syncthreads();
+
+        for (int i=0; i<TSZ_COLS; i++) {
+            for (int j=0; j<TSZ_STRIPS; j++) {
+                out_regs[i] += a_regs[j] * b_shared[j][i];
+            }
+        }
+
+        __syncthreads();
+
+        if (DEBUG && threadIdx.x == 0 && blockIdx.x == 4) {
+            printf("Phase = %d\n", k / TSZ_STRIPS);
+            printf("output_row = %d, output_col = %d\n", output_row, output_col);
+            printf("=======A_REGISTERS========\n");
+
+            for (int i=0; i<TSZ_STRIPS; i++) {
+            printf("%f ", a_regs[i]);
+            }
+            printf("\n\n\n");
+
+            printf("=========B_SHARED=======\n");
+                for (int i=0; i<TSZ_STRIPS; i++) {
+                for (int j=0; j<TSZ_COLS; j++) {
+                    printf("%f ", b_shared[i][j]);
+                }
+                printf("\n");
+                }
+                printf("\n");
+
+            printf("=========OUT_REGS=======\n");
+            for (int i = 0; i < TSZ_COLS; i++) {
+                printf("%f ", out_regs[i]);
+            }
+            printf("\n\n");
+            }
+        }
+
+    // TODO - add null checks
+    for (int i=0; i<TSZ_COLS; i++) {
+        C[output_row * C_cols + (output_col + i)] = out_regs[i];
+    }
+
+    /*
+    Simple matmul
     int row = blockIdx.y * blockDim.y + threadIdx.y;
     int col = blockIdx.x * blockDim.x + threadIdx.x;
   
@@ -28,6 +106,7 @@ __global__ void matmul_forward_simple_kernel(float* C, const float* A, const flo
       }
       C[row*C_cols + col] = sum;
     }
+    */
 }
 
 // TODO Use joint register tiling.
@@ -163,8 +242,8 @@ void matmul_forward(float* out, const float* inp, const float* weight, const flo
 }
 
 void matmul_forward_simple(float *out, float *A_d, float *B_d, int A, int B, int C) {
-    dim3 blockDim(16, 16, 1);
-    dim3 gridDim(CEIL_DIV(C,16), CEIL_DIV(A,16), 1);
+    dim3 blockDim(TSZ_ROWS, 1, 1);
+    dim3 gridDim(CEIL_DIV(A * C, TSZ_ROWS * TSZ_COLS), 1, 1);
 
     matmul_forward_simple_kernel<<<gridDim, blockDim>>>(out, A_d, B_d, A, B, B, C, A, C);
 }
