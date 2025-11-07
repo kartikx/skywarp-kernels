@@ -18,17 +18,23 @@
 
 // A @ B = C
 // TODO - launch blockDim = <TSZ_ROWS, 1, 1> gridDim = (divide total elements / TSZ_ROWS * TSZ_COLS)
-__global__ void matmul_forward_simple_kernel(float* C, const float* A, const float* B, int A_rows, int A_cols, int B_rows, int B_cols, int C_rows, int C_cols) {
+__global__ void matmul_forward_simple_kernel(float* C, const float* A, const float* B, int batch, int A_rows, int A_cols, int B_rows, int B_cols, int C_rows, int C_cols) {
     // TODO Implement matmul_forward via register + shmem tiling.
     __shared__ float b_shared[TSZ_STRIPS][TSZ_COLS];
     float a_regs[TSZ_STRIPS];
     float out_regs[TSZ_COLS] = {0.0f};
+
+    int batch_idx = blockIdx.y;
 
     // 1D indexing.
     int tid = threadIdx.x;
 
     int btile_row = tid / TSZ_COLS;
     int btile_col = tid % TSZ_COLS;
+
+    const float* A_ptr = A + batch_idx * A_rows * A_cols;
+    const float* B_ptr = B;
+    float* C_ptr = C + batch_idx * C_rows * C_cols;
 
     // Output row and col of the first entry that will be stored by this thread.
     int blocks_per_row = CEIL_DIV(C_cols, TSZ_COLS);
@@ -47,7 +53,7 @@ __global__ void matmul_forward_simple_kernel(float* C, const float* A, const flo
         if (output_row < A_rows) {
             for (int i=0; i<TSZ_STRIPS; i++) {
                 int k_i = k + i;
-                a_regs[i] = (k_i < A_cols) ? A[output_row * A_cols + k_i] : 0.0f;
+                a_regs[i] = (k_i < A_cols) ? A_ptr[output_row * A_cols + k_i] : 0.0f;
             }
         } else {
             for (int i=0; i<TSZ_STRIPS; i++) {
@@ -58,7 +64,7 @@ __global__ void matmul_forward_simple_kernel(float* C, const float* A, const flo
         // Load b_shared
         // TODO - we can create variables for the indices.
         if (k+btile_row < B_rows && output_col + btile_col < B_cols) {
-            b_shared[btile_row][btile_col] = B[(k+btile_row) * B_cols + (output_col + btile_col)];
+            b_shared[btile_row][btile_col] = B_ptr[(k+btile_row) * B_cols + (output_col + btile_col)];
         } else {
             b_shared[btile_row][btile_col] = 0.0f;
         }
@@ -104,7 +110,7 @@ __global__ void matmul_forward_simple_kernel(float* C, const float* A, const flo
         for (int i=0; i<TSZ_COLS; i++) {
             int store_col = output_col + i;
             if (store_col < C_cols) {
-                C[output_row * C_cols + store_col] = out_regs[i];
+                C_ptr[output_row * C_cols + store_col] = out_regs[i];
             }
         }
     }
@@ -256,14 +262,19 @@ void matmul_forward(float* out, const float* inp, const float* weight, const flo
     cudaDeviceSynchronize();
 }
 
-void matmul_forward_simple(float *out, float *A_d, float *B_d, int A, int B, int C) {
+// batched version.
+void matmul_forward_simple(float *out, float *A_d, float *B_d, int batch, int A, int B, int C) {
+    // Each block has only TSZ_ROWS threads, each does TSZ_ROWS * TSZ_COLS work.
     dim3 blockDim(TSZ_ROWS, 1, 1);
+
     // 1D grid, laid out as blocks_per_col x blocks_per_row
     int blocks_per_row = CEIL_DIV(C, TSZ_COLS);
     int blocks_per_col = CEIL_DIV(A, TSZ_ROWS);
-    dim3 gridDim(blocks_per_row * blocks_per_col, 1, 1);
+    
+    // [batch, a, b] * [b, c] -> [batch, a, c]
+    dim3 gridDim(blocks_per_row * blocks_per_col, batch, 1);
 
-    matmul_forward_simple_kernel<<<gridDim, blockDim>>>(out, A_d, B_d, A, B, B, C, A, C);
+    matmul_forward_simple_kernel<<<gridDim, blockDim>>>(out, A_d, B_d, batch, A, B, B, C, A, C);
 }
 
 #endif // __MATMUL_KERNEL_CUH__

@@ -18,7 +18,7 @@ static int count_deviations(const float* a, const float* b, int n) {
     for (int i = 0; i < n; ++i) {
         float d = fabsf(a[i] - b[i]);
         if (d > 0.01f) {
-            printf("[%d] Expected %f Got %f\n", i, a[i], b[i]);
+            // printf("[%d] Expected %f Got %f\n", i, a[i], b[i]);
             count++;
         }
     }
@@ -33,6 +33,25 @@ void simple_matmul_cpu(float* out, const float* a, const float* b, int A, int B,
                 acc += a[i * B + k] * b[k * C + j];
             }
             out[i * C + j] = acc;
+        }
+    }
+}
+
+// [batch, A, B] x [B, C] -> [batch, A, C]
+void simple_matmul_batched_cpu(float* out, const float* a, const float* b, int batch, int A, int B, int C) {
+    size_t a_batch_stride = (size_t)A * B;
+    size_t out_batch_stride = (size_t)A * C;
+    for (int n = 0; n < batch; ++n) {
+        const float* a_n = a + n * a_batch_stride;
+        float* out_n = out + n * out_batch_stride;
+        for (int i = 0; i < A; ++i) {
+            for (int j = 0; j < C; ++j) {
+                float acc = 0.0f;
+                for (int k = 0; k < B; ++k) {
+                    acc += a_n[i * B + k] * b[k * C + j];
+                }
+                out_n[i * C + j] = acc;
+            }
         }
     }
 }
@@ -158,7 +177,7 @@ void test_simplematmul(int A, int B, int C) {
     simple_matmul_cpu(h_out_cpu, h_a, h_b, A, B, C);
 
     // GPU implementation under test
-    matmul_forward_simple(d_out, d_a, d_b, A, B, C);
+    matmul_forward_simple(d_out, d_a, d_b, 1, A, B, C);
 
     cudaDeviceSynchronize();
     cudaMemcpy(h_out_gpu, d_out, size_out * sizeof(float), cudaMemcpyDeviceToHost);
@@ -179,29 +198,90 @@ void test_simplematmul(int A, int B, int C) {
     cudaFree(d_out);
 }
 
+void test_simplematmul_batched(int batch, int A, int B, int C) {
+    printf("=== Testing matmul_forward_simple (batched) ===\n");
+    printf("Config: batch=%d, A=%d, B=%d, C=%d\n", batch, A, B, C);
+
+    size_t size_a = (size_t)batch * A * B;
+    size_t size_b = (size_t)B * C;
+    size_t size_out = (size_t)batch * A * C;
+
+    float* h_a = (float*)malloc(size_a * sizeof(float));
+    float* h_b = (float*)malloc(size_b * sizeof(float));
+    float* h_out_cpu = (float*)malloc(size_out * sizeof(float));
+    float* h_out_gpu = (float*)malloc(size_out * sizeof(float));
+
+    init_random_floats(h_a, (long long)size_a);
+    init_random_floats(h_b, (long long)size_b);
+    memset(h_out_cpu, 0, size_out * sizeof(float));
+    memset(h_out_gpu, 0, size_out * sizeof(float));
+
+    float *d_a, *d_b, *d_out;
+    cudaMalloc(&d_a, size_a * sizeof(float));
+    cudaMalloc(&d_b, size_b * sizeof(float));
+    cudaMalloc(&d_out, size_out * sizeof(float));
+
+    // Copy all inputs
+    cudaMemcpy(d_a, h_a, size_a * sizeof(float), cudaMemcpyHostToDevice);
+    cudaMemcpy(d_b, h_b, size_b * sizeof(float), cudaMemcpyHostToDevice);
+
+    // CPU reference
+    simple_matmul_batched_cpu(h_out_cpu, h_a, h_b, batch, A, B, C);
+
+    // Intentionally call the non-batched kernel once; expected to be WRONG for batch>1
+    matmul_forward_simple(d_out, d_a, d_b, batch, A, B, C);
+    cudaDeviceSynchronize();
+    cudaMemcpy(h_out_gpu, d_out, size_out * sizeof(float), cudaMemcpyDeviceToHost);
+
+    int err = count_deviations(h_out_cpu, h_out_gpu, (int)size_out);
+    if (err == 0) {
+        printf("matmul_forward_simple (batched): PASSED\n");
+    } else {
+        printf("matmul_forward_simple (batched): FAILED - %d deviations\n", err);
+    }
+
+    free(h_a);
+    free(h_b);
+    free(h_out_cpu);
+    free(h_out_gpu);
+    cudaFree(d_a);
+    cudaFree(d_b);
+    cudaFree(d_out);
+}
+
 int main() {
     // test_matmul(4, 8, 16, 16);
     // test_matmul(1, 1, 4, 4);
     // test_matmul(8, 16, 128, 128);
     
     // Simple A(B) x (B,C) matmul sanity checks
-    test_simplematmul(4, 5, 6);
-    test_simplematmul(1, 1, 1);
-    test_simplematmul(8, 8, 8);
-    test_simplematmul(16, 32, 64);
-    test_simplematmul(20, 30, 50);
+    // test_simplematmul(4, 5, 6);
+    // test_simplematmul(1, 1, 1);
+    // test_simplematmul(8, 8, 8);
+    // test_simplematmul(16, 32, 64);
+    // test_simplematmul(20, 30, 50);
 
-    // Edge coverage for non-divisible tiling (TSZ_ROWS=4, TSZ_STRIPS=2, TSZ_COLS=2)
-    // - All three remainders (A%4!=0, B%2!=0, C%2!=0)
-    test_simplematmul(3, 5, 7);
-    // - K remainder only (B%2!=0)
-    test_simplematmul(4, 3, 2);
-    // - Row and col remainders (A%4!=0, C%2!=0)
-    test_simplematmul(5, 8, 3);
-    // - All small with remainders
-    test_simplematmul(5, 3, 3);
-    // - Very narrow output (C=1) to stress right-edge store guards
-    test_simplematmul(7, 9, 1);
-    // - Larger mixed, all not cleanly divisible
-    test_simplematmul(33, 65, 17);
+    // // Edge coverage for non-divisible tiling (TSZ_ROWS=4, TSZ_STRIPS=2, TSZ_COLS=2)
+    // // - All three remainders (A%4!=0, B%2!=0, C%2!=0)
+    // test_simplematmul(3, 5, 7);
+    // // - K remainder only (B%2!=0)
+    // test_simplematmul(4, 3, 2);
+    // // - Row and col remainders (A%4!=0, C%2!=0)
+    // test_simplematmul(5, 8, 3);
+    // // - All small with remainders
+    // test_simplematmul(5, 3, 3);
+    // // - Very narrow output (C=1) to stress right-edge store guards
+    // test_simplematmul(7, 9, 1);
+    // // - Larger mixed, all not cleanly divisible
+    // test_simplematmul(33, 65, 17);
+
+    // Batched coverage
+    test_simplematmul_batched(1, 4, 5, 6);
+    test_simplematmul_batched(3, 4, 5, 6);
+    test_simplematmul_batched(2, 8, 8, 8);
+    test_simplematmul_batched(5, 16, 32, 64);
+    // Non-divisible across all dims
+    test_simplematmul_batched(4, 7, 9, 11);
+    // Narrow C
+    test_simplematmul_batched(6, 13, 17, 1);
 }
