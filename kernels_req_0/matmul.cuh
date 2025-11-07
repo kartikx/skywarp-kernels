@@ -130,6 +130,137 @@ __global__ void matmul_forward_simple_kernel(float* C, const float* A, const flo
     */
 }
 
+// Transpose a row-major [rows, cols] matrix into [cols, rows]
+__global__ void transpose_kernel(const float* __restrict__ src, float* __restrict__ dst, int rows, int cols) {
+    int c = blockIdx.x * blockDim.x + threadIdx.x; // column in src
+    int r = blockIdx.y * blockDim.y + threadIdx.y; // row in src
+    if (r < rows && c < cols) {
+        // dst is [cols, rows]
+        dst[c * rows + r] = src[r * cols + c];
+    }
+}
+
+// A @ B = C
+// TODO - launch blockDim = <TSZ_ROWS, 1, 1> gridDim = (divide total elements / TSZ_ROWS * TSZ_COLS)
+// TODO - kartikx We can either transpose or not.
+
+__global__ void matmul_forward_joint_register_tiling_kernel(float* out, const float* inp, const float* weight, const float* bias, int B, int T, int C, int OC) {
+
+    // This works with:
+    // inp = (B, T, C) weight = (C, OC) bias = (OC)
+    // As a result, the caller should transpose the weight matrix from (C, OC) to (OC, C) before calling this kernel.
+    // Alternatively, we can just modify the kernel to work with (C, OC) instead of (OC, C).
+    __shared__ float weight_shared[TSZ_STRIPS][TSZ_COLS];
+    float inp_regs[TSZ_STRIPS];
+    float out_regs[TSZ_COLS] = {0.0f};
+
+    int batch_idx = blockIdx.y;
+
+    // 1D indexing.
+    int tid = threadIdx.x;
+
+    int btile_row = tid / TSZ_COLS;
+    int btile_col = tid % TSZ_COLS;
+
+    const float* inp_ptr = inp + batch_idx * T * C;
+    const float* weight_ptr = weight;
+    float* out_ptr = out + batch_idx * T * OC;
+
+    // Output row and col of the first entry that will be stored by this thread.
+    int blocks_per_row = CEIL_DIV(OC, TSZ_COLS);
+    // TODO - this depends on how you launch your kernel.
+    int output_row = (blockIdx.x / blocks_per_row) * TSZ_ROWS + threadIdx.x;
+    int output_col = blockIdx.x % blocks_per_row * TSZ_COLS;
+
+    // TODO print out what each thread is going to calculate.
+
+    // int phases = CEIL_DIV(A_COLS, TSZ_STRIPS);
+
+    // k is always at the offset from which you start reading into A_regs
+    for (int k=0; k<C; k+=TSZ_STRIPS) {
+        // Load a_regs
+        if (output_row < T) {
+            for (int i=0; i<TSZ_STRIPS; i++) {
+                int k_i = k + i;
+                inp_regs[i] = (k_i < C) ? inp_ptr[output_row * C + k_i] : 0.0f;
+            }
+        } else {
+            for (int i=0; i<TSZ_STRIPS; i++) {
+                inp_regs[i] = 0.0f;
+            }
+        }
+
+        // Load 
+        // TODO - we can create variables for the indices.
+        if (k+btile_row < C && output_col + btile_col < OC) {
+            weight_shared[btile_row][btile_col] = weight_ptr[(k+btile_row) * OC + (output_col + btile_col)];
+        } else {
+            weight_shared[btile_row][btile_col] = 0.0f;
+        }
+
+        __syncthreads();
+
+        for (int i=0; i<TSZ_COLS; i++) {
+            for (int j=0; j<TSZ_STRIPS; j++) {
+                out_regs[i] += inp_regs[j] * weight_shared[j][i];
+            }
+        }
+
+        __syncthreads();
+
+        if (DEBUG && threadIdx.x == 0 && blockIdx.x == 4) {
+            printf("Phase = %d\n", k / TSZ_STRIPS);
+            printf("output_row = %d, output_col = %d\n", output_row, output_col);
+            printf("=======A_REGISTERS========\n");
+
+            for (int i=0; i<TSZ_STRIPS; i++) {
+            printf("%f ", inp_regs[i]);
+            }
+            printf("\n\n\n");
+
+            printf("=========B_SHARED=======\n");
+                for (int i=0; i<TSZ_STRIPS; i++) {
+                for (int j=0; j<TSZ_COLS; j++) {
+                    printf("%f ", weight_shared[i][j]);
+                }
+                printf("\n");
+                }
+                printf("\n");
+
+            printf("=========OUT_REGS=======\n");
+            for (int i = 0; i < TSZ_COLS; i++) {
+                printf("%f ", out_regs[i]);
+            }
+            printf("\n\n");
+            }
+        }
+
+    if (output_row < T && output_col < OC) {
+        for (int i=0; i<TSZ_COLS; i++) {
+            int store_col = output_col + i;
+            if (store_col < OC) {
+                float val = out_regs[i] + ((bias != NULL) ? bias[store_col] : 0.0f);
+                out_ptr[output_row * OC + store_col] = val;
+            }
+        }
+    }
+
+    /*
+    Simple matmul
+    int row = blockIdx.y * blockDim.y + threadIdx.y;
+    int col = blockIdx.x * blockDim.x + threadIdx.x;
+  
+    if (row < C_rows && col < C_cols ) {
+      float sum = 0.0;
+      for (int i=0; i<A_cols; i++) {
+        sum += A[row*A_cols+i] * B[i*B_cols + col];
+      }
+      C[row*C_cols + col] = sum;
+    }
+    */
+}
+
+
 // TODO Use joint register tiling.
 __global__ void matmul_forward_kernel(float* out, const float* inp, const float* weight, const float* bias, int B, int T, int C, int OC) {
     __shared__ float inp_shared[TILE_SIZE][TILE_SIZE];
@@ -251,15 +382,27 @@ __global__ void matmul_forward_kernel(float* out, const float* inp, const float*
     }
 }
 
-// TODO - this might have illegal memory accesses?
 void matmul_forward(float* out, const float* inp, const float* weight, const float* bias,
                     int B, int T, int C, int OC) {
-    // TODO Optimize TILE_SIZE based on A40 specs.
-    dim3 blockDim(TILE_SIZE, TILE_SIZE, 1);
-    dim3 gridDim(CEIL_DIV(OC, TILE_SIZE), CEIL_DIV(B * T, TILE_SIZE), 1);
+    // Transpose weights from [OC, C] to [C, OC] before matmul
+    float* weight_T = nullptr;
+    cudaMalloc(&weight_T, (size_t)C * OC * sizeof(float));
 
-    matmul_forward_kernel<<<gridDim, blockDim>>>(out, inp, weight, bias, B, T, C, OC);
+    // TODO - should we do it like this? or can we operate directly on the un-transposed weights?
+    dim3 tBlock(16, 16, 1);
+    dim3 tGrid(CEIL_DIV(C, tBlock.x), CEIL_DIV(OC, tBlock.y), 1);
+    transpose_kernel<<<tGrid, tBlock>>>(weight, weight_T, OC, C);
     cudaDeviceSynchronize();
+
+    dim3 blockDim(TSZ_ROWS, 1, 1);
+    int blocks_per_row = CEIL_DIV(OC, TSZ_COLS);
+    int blocks_per_col = CEIL_DIV(T, TSZ_ROWS);
+    dim3 gridDim(blocks_per_row * blocks_per_col, B, 1);
+
+    matmul_forward_joint_register_tiling_kernel<<<gridDim, blockDim>>>(out, inp, weight_T, bias, B, T, C, OC);
+    cudaDeviceSynchronize();
+
+    cudaFree(weight_T);
 }
 
 // batched version.
