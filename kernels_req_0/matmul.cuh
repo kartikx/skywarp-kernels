@@ -8,9 +8,10 @@
 
 #define TILE_SIZE 16
 
-#define TSZ_STRIPS 2
-#define TSZ_COLS 2
-#define TSZ_ROWS 4
+// TODO kartikx - we can tune these.
+#define TSZ_STRIPS 4
+#define TSZ_COLS 16
+#define TSZ_ROWS 64
 
 #define DEBUG false
 
@@ -147,10 +148,8 @@ __global__ void transpose_kernel(const float* __restrict__ src, float* __restric
 __global__ void matmul_forward_joint_register_tiling_kernel(float* out, const float* inp, const float* weight, const float* bias, int B, int T, int C, int OC) {
 
     // This works with:
-    // inp = (B, T, C) weight = (C, OC) bias = (OC)
-    // As a result, the caller should transpose the weight matrix from (C, OC) to (OC, C) before calling this kernel.
-    // Alternatively, we can just modify the kernel to work with (C, OC) instead of (OC, C).
-    __shared__ float weight_shared[TSZ_STRIPS][TSZ_COLS];
+    // inp = (B, T, C) weight = (OC, C) bias = (OC)
+    __shared__ float weight_shared[TSZ_COLS][TSZ_STRIPS];
     float inp_regs[TSZ_STRIPS];
     float out_regs[TSZ_COLS] = {0.0f};
 
@@ -159,8 +158,11 @@ __global__ void matmul_forward_joint_register_tiling_kernel(float* out, const fl
     // 1D indexing.
     int tid = threadIdx.x;
 
-    int btile_row = tid / TSZ_COLS;
-    int btile_col = tid % TSZ_COLS;
+    // int btile_row = tid % TSZ_COLS;
+    // int btile_col = tid / TSZ_COLS;
+
+    int btile_row = tid / TSZ_STRIPS;
+    int btile_col = tid % TSZ_STRIPS;
 
     const float* inp_ptr = inp + batch_idx * T * C;
     const float* weight_ptr = weight;
@@ -168,13 +170,10 @@ __global__ void matmul_forward_joint_register_tiling_kernel(float* out, const fl
 
     // Output row and col of the first entry that will be stored by this thread.
     int blocks_per_row = CEIL_DIV(OC, TSZ_COLS);
+
     // TODO - this depends on how you launch your kernel.
     int output_row = (blockIdx.x / blocks_per_row) * TSZ_ROWS + threadIdx.x;
     int output_col = blockIdx.x % blocks_per_row * TSZ_COLS;
-
-    // TODO print out what each thread is going to calculate.
-
-    // int phases = CEIL_DIV(A_COLS, TSZ_STRIPS);
 
     // k is always at the offset from which you start reading into A_regs
     for (int k=0; k<C; k+=TSZ_STRIPS) {
@@ -191,9 +190,10 @@ __global__ void matmul_forward_joint_register_tiling_kernel(float* out, const fl
         }
 
         // Load 
-        // TODO - we can create variables for the indices.
-        if (k+btile_row < C && output_col + btile_col < OC) {
-            weight_shared[btile_row][btile_col] = weight_ptr[(k+btile_row) * OC + (output_col + btile_col)];
+        int b_row = output_col + btile_row;
+        int b_col = k + btile_col;
+        if (b_row < OC && b_col < C) {
+            weight_shared[btile_row][btile_col] = weight_ptr[b_row * C + b_col];
         } else {
             weight_shared[btile_row][btile_col] = 0.0f;
         }
@@ -202,13 +202,14 @@ __global__ void matmul_forward_joint_register_tiling_kernel(float* out, const fl
 
         for (int i=0; i<TSZ_COLS; i++) {
             for (int j=0; j<TSZ_STRIPS; j++) {
-                out_regs[i] += inp_regs[j] * weight_shared[j][i];
+                // TODO - tranposed this. This can't be right??
+                out_regs[i] += inp_regs[j] * weight_shared[i][j];
             }
         }
 
         __syncthreads();
 
-        if (DEBUG && threadIdx.x == 0 && blockIdx.x == 4) {
+        if (DEBUG && threadIdx.x == 0 && blockIdx.x == 0) {
             printf("Phase = %d\n", k / TSZ_STRIPS);
             printf("output_row = %d, output_col = %d\n", output_row, output_col);
             printf("=======A_REGISTERS========\n");
@@ -385,24 +386,23 @@ __global__ void matmul_forward_kernel(float* out, const float* inp, const float*
 void matmul_forward(float* out, const float* inp, const float* weight, const float* bias,
                     int B, int T, int C, int OC) {
     // Transpose weights from [OC, C] to [C, OC] before matmul
-    float* weight_T = nullptr;
-    cudaMalloc(&weight_T, (size_t)C * OC * sizeof(float));
-
     // TODO - should we do it like this? or can we operate directly on the un-transposed weights?
-    dim3 tBlock(16, 16, 1);
-    dim3 tGrid(CEIL_DIV(C, tBlock.x), CEIL_DIV(OC, tBlock.y), 1);
-    transpose_kernel<<<tGrid, tBlock>>>(weight, weight_T, OC, C);
-    cudaDeviceSynchronize();
+    // float* weight_T = nullptr;
+    // cudaMalloc(&weight_T, (size_t)C * OC * sizeof(float));
+    // dim3 tBlock(16, 16, 1);
+    // dim3 tGrid(CEIL_DIV(C, tBlock.x), CEIL_DIV(OC, tBlock.y), 1);
+    // transpose_kernel<<<tGrid, tBlock>>>(weight, weight_T, OC, C);
+    // cudaDeviceSynchronize();
 
     dim3 blockDim(TSZ_ROWS, 1, 1);
     int blocks_per_row = CEIL_DIV(OC, TSZ_COLS);
     int blocks_per_col = CEIL_DIV(T, TSZ_ROWS);
     dim3 gridDim(blocks_per_row * blocks_per_col, B, 1);
 
-    matmul_forward_joint_register_tiling_kernel<<<gridDim, blockDim>>>(out, inp, weight_T, bias, B, T, C, OC);
+    matmul_forward_joint_register_tiling_kernel<<<gridDim, blockDim>>>(out, inp, weight, bias, B, T, C, OC);
     cudaDeviceSynchronize();
 
-    cudaFree(weight_T);
+    // cudaFree(weight_T);
 }
 
 // batched version.
