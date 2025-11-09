@@ -1,16 +1,12 @@
 # Compiler and flags
 NVCC = nvcc
-CFLAGS = -O3 -arch=sm_86 -std=c++11 -rdc=true -g -lineinfo
+# Allow DEBUG to be set from the environment or CLI (make DEBUG=1)
+DEBUG ?= 0
+CFLAGS = -O3 -arch=sm_86 -std=c++11 -rdc=true -g -lineinfo -DDEBUG=$(DEBUG)
 
 # Include and library paths for cuBLAS
 CUBLAS_INCLUDES = -I/usr/local/cuda/include
 CUBLAS_LIBS = -L/usr/local/cuda/lib64 -lcublas -lcublasLt
-
-# Build mode selection (e.g., make MODE=req_3 ...)
-MODE ?= base
-ifeq ($(MODE),req_3)
-CFLAGS += -DUSE_KERNELS_REQ_3
-endif
 
 # Kernel files
 KERNELS = $(wildcard kernels/*.cuh)
@@ -59,6 +55,11 @@ test_attention_forward: test_attention_forward.cu $(KERNELS) $(CPU_KERNELS)
 test_permute_unpermute: test_permute_unpermute.cu $(KERNELS) $(CPU_KERNELS)
 	$(NVCC) $(CFLAGS) $(CUBLAS_INCLUDES) -c test_permute_unpermute.cu -o test_permute_unpermute.o
 	$(NVCC) $(CFLAGS) -o test_permute_unpermute test_permute_unpermute.o $(CUBLAS_LIBS)
+
+.test_matmul: test_matmul
+test_matmul: test_matmul.cu $(KERNELS) $(CPU_KERNELS)
+	$(NVCC) $(CFLAGS) $(CUBLAS_INCLUDES) -c test_matmul.cu -o test_matmul.o
+	$(NVCC) $(CFLAGS) -o test_matmul test_matmul.o $(CUBLAS_LIBS)
 
 # for milestone 3
 .local_attn_verify: local_attn_verify

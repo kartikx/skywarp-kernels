@@ -14,7 +14,7 @@
 #include "cpu_kernels/attention.cuh"
 
 // Include GPU kernels to test
-#include "kernels/attention.cuh"
+#include "kernels_req_0/attention.cuh"
 #include "kernels/softmax.cuh"
 
 // Include CUDA utilities
@@ -243,14 +243,15 @@ void test_attn_matmul_kernel(int B, int NH, int T, int HS, float threshold) {
     cudaCheck(cudaMemcpy(v_gpu, v_cpu, v_size * sizeof(float), cudaMemcpyHostToDevice));
     cudaCheck(cudaMemset(out_gpu, 0, out_size * sizeof(float)));
 
-    // Launch GPU kernel
-    // Grid: B * NH blocks, Block: T x HS threads
-    dim3 gridDim(B * NH);
-    dim3 blockDim(T, HS, 1);
 
-    printf("Launching kernel with grid(%d) block(%d, %d)\n", gridDim.x, blockDim.x, blockDim.y);
+    dim3 blockDim(TSZ_ROWS, 1, 1);
+    int blocks_per_row = CEIL_DIV(HS, TSZ_COLS);
+    int blocks_per_col = CEIL_DIV(T, TSZ_ROWS);
+    dim3 gridDim(blocks_per_row * blocks_per_col, B*NH, 1);
 
-    attn_matmul_kernel<<<gridDim, blockDim>>>(out_gpu, att_gpu, v_gpu, B, NH, T, HS);
+    printf("Launching kernel with grid(%d %d) block(%d, %d)\n", gridDim.x, gridDim.y, blockDim.x, blockDim.y);
+
+    attn_matmul_kernel_joint_register<<<gridDim, blockDim>>>(out_gpu, att_gpu, v_gpu, B, NH, T, HS);
     cudaCheck(cudaGetLastError());
     cudaCheck(cudaDeviceSynchronize());
 
@@ -311,7 +312,7 @@ int main(int argc, char** argv) {
     printf("\n========================================\n");
     printf("Test Case 1: Small configuration\n");
     printf("========================================\n");
-    int B1 = 2, NH1 = 4, T1 = 8, HS1 = 16;
+    int B1 = 2, NH1 = 2, T1 = 8, HS1 = 8;
     test_pre_attn_kernel(B1, NH1, T1, HS1, threshold);
     test_attn_matmul_kernel(B1, NH1, T1, HS1, threshold);
 

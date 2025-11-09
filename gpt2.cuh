@@ -22,17 +22,12 @@
 #include "utils/cuda_utils.cuh"
 
 // kernels 
-#ifdef USE_KERNELS_REQ_3
-#include "kernels_req_3/attention.cuh"
-#include "kernels_req_3/layernorm.cuh"
-#else
 #include "kernels/attention.cuh"
-#include "kernels/layernorm.cuh"
-#endif
 #include "kernels/encoder.cuh"
+#include "kernels/layernorm.cuh"
+#include "kernels/residual.cuh"
 #include "kernels/gelu.cuh"
 #include "kernels/matmul.cuh"
-#include "kernels/residual.cuh"
 
 // ----------------------------------------------------------------------------
 // GPT-2 model definition
@@ -295,7 +290,6 @@ void gpt2_build_from_checkpoint(GPT2 *model, const char* checkpoint_path) {
 }
 
 void gpt2_forward(GPT2 *model, int* inputs, int B, int T) {
-
     // ensure the model was initialized or error out
     if (model->params_memory == NULL) {
         printf("GPT2 - Error: model was not initialized properly.\n");
