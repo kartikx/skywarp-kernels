@@ -108,7 +108,6 @@ void attn_matmul_cpu(float* vaccum, float* att, float* v, int B, int NH, int T, 
 
 // Test 1: pre_attn_kernel (Q @ K^T)
 void test_pre_attn_kernel(int B, int NH, int T, int HS, float threshold) {
-    return;
     printf("=== Testing pre_attn_kernel (Q @ K^T) ===\n");
     printf("Configuration: B=%d, NH=%d, T=%d, HS=%d\n\n", B, NH, T, HS);
 

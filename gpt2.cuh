@@ -290,15 +290,6 @@ void gpt2_build_from_checkpoint(GPT2 *model, const char* checkpoint_path) {
 }
 
 void gpt2_forward(GPT2 *model, int* inputs, int B, int T) {
-    printf("==== gpt2_forward ====\n");
-    printf("Sequence length (T): %d\n", T);
-    printf("Batch size (B): %d\n", B);
-    printf("Number of layers (L): %d\n", model->config.num_layers);
-    printf("Number of heads (NH): %d\n", model->config.num_heads);
-    printf("Channels (C): %d\n", model->config.channels);
-    printf("Vocab size (V): %d\n", model->config.vocab_size);
-    printf("Padded vocab size (Vp): %d\n", model->config.padded_vocab_size);
-
     // ensure the model was initialized or error out
     if (model->params_memory == NULL) {
         printf("GPT2 - Error: model was not initialized properly.\n");
