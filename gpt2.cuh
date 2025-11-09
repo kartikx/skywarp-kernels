@@ -24,10 +24,10 @@
 // kernels 
 #include "kernels/attention.cuh"
 #include "kernels/encoder.cuh"
-#include "kernels/gelu.cuh"
 #include "kernels/layernorm.cuh"
-#include "kernels/matmul.cuh"
 #include "kernels/residual.cuh"
+#include "kernels/gelu.cuh"
+#include "kernels/matmul.cuh"
 
 // ----------------------------------------------------------------------------
 // GPT-2 model definition
