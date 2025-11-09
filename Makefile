@@ -1,6 +1,8 @@
 # Compiler and flags
 NVCC = nvcc
-CFLAGS = -O3 -arch=sm_86 -std=c++11 -rdc=true -g -lineinfo
+# Allow DEBUG to be set from the environment or CLI (make DEBUG=1)
+DEBUG ?= 0
+CFLAGS = -O3 -arch=sm_86 -std=c++11 -rdc=true -g -lineinfo -DDEBUG=$(DEBUG)
 
 # Include and library paths for cuBLAS
 CUBLAS_INCLUDES = -I/usr/local/cuda/include
@@ -47,7 +49,7 @@ test_softmax: test_softmax.cu $(KERNELS) $(CPU_KERNELS)
 	$(NVCC) $(CFLAGS) -o test_softmax test_softmax.o $(CUBLAS_LIBS)
 
 .test_attention_kernels: test_attention_kernels
-test_attention_kernels: test_attention_kernels.cu $(KERNELS) $(CPU_KERNELS)
+test_attention_kernels: test_attention_kernels.cu $(KERNELS) $(KERNELS_REQ_0) $(CPU_KERNELS)
 	$(NVCC) $(CFLAGS) $(CUBLAS_INCLUDES) -c test_attention_kernels.cu -o test_attention_kernels.o
 	$(NVCC) $(CFLAGS) -o test_attention_kernels test_attention_kernels.o $(CUBLAS_LIBS)
 

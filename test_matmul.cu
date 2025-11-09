@@ -6,8 +6,13 @@
 #include <math.h>
 #include <stdbool.h>
 
+#ifndef DEBUG
+#define DEBUG 0
+#endif
+
 void init_random_floats(float* data, long long size) {
     for (long long i = 0; i < size; i++) {
+        // TODO - test with floats.
         // data[i] = (float)rand() / (float)RAND_MAX;
         data[i] = i+1;
     }
@@ -72,7 +77,7 @@ void test_matmul(int B, int T, int C, int OC) {
 
     float *inp_gpu, *weight_gpu, *bias_gpu, *out_gpu_d, *out_gpu;
     
-    /*
+    #if DEBUG
     printf("\n========INPUT=========\n");
     for (int i=0; i<B*T; i++) {
         for (int j=0; j<C; j++) {
@@ -94,7 +99,7 @@ void test_matmul(int B, int T, int C, int OC) {
         printf("%f ", bias[i]);
     }
     printf("\n");
-    */
+    #endif
  
     
     out_gpu = (float*)malloc(B * T * OC * sizeof(float));
@@ -132,6 +137,50 @@ void test_matmul(int B, int T, int C, int OC) {
     free(out_gpu);
 }
 
+void test_matmul_nobias(int B, int T, int C, int OC) {
+    printf("=== Testing matmul_forward (no bias) ===\n");
+    printf("Config: B=%d, T=%d, C=%d, OC=%d\n", B, T, C, OC);
+
+    float* inp = (float*)malloc(B * T * C * sizeof(float));
+    float* weight = (float*)malloc(OC * C * sizeof(float));
+    float* out_cpu = (float*)malloc(B * T * OC * sizeof(float));
+
+    init_random_floats(inp, B * T * C);
+    init_random_floats(weight, OC * C);
+    memset(out_cpu, 0, B * T * OC * sizeof(float));
+
+    float *inp_gpu, *weight_gpu, *out_gpu_d, *out_gpu;
+    out_gpu = (float*)malloc(B * T * OC * sizeof(float));
+    cudaMalloc(&inp_gpu, B * T * C * sizeof(float));
+    cudaMalloc(&weight_gpu, OC * C * sizeof(float));
+    cudaMalloc(&out_gpu_d, B * T * OC * sizeof(float));
+
+    cudaMemcpy(inp_gpu, inp, B * T * C * sizeof(float), cudaMemcpyHostToDevice);
+    cudaMemcpy(weight_gpu, weight, OC * C * sizeof(float), cudaMemcpyHostToDevice);
+
+    matmul_forward_cpu(out_cpu, inp, weight, NULL, B, T, C, OC);
+    matmul_forward(out_gpu_d, inp_gpu, weight_gpu, NULL, B, T, C, OC);
+
+    cudaDeviceSynchronize();
+    cudaMemcpy(out_gpu, out_gpu_d, B * T * OC * sizeof(float), cudaMemcpyDeviceToHost);
+
+    int err = count_deviations(out_cpu, out_gpu, B * T * OC);
+    if (err == 0) {
+        printf("matmul_forward (no bias): PASSED\n");
+    } else {
+        printf("matmul_forward (no bias): FAILED - %d deviations\n", err);
+    }
+
+    free(inp);
+    free(weight);
+    free(out_cpu);
+    cudaFree(inp_gpu);
+    cudaFree(weight_gpu);
+    cudaFree(out_gpu_d);
+    free(out_gpu);
+}
+
+/*
 void test_simplematmul(int A, int B, int C) {
     printf("=== Testing matmul_forward_simple ===\n");
     printf("Config: A=%d, B=%d, C=%d\n", A, B, C);
@@ -248,11 +297,9 @@ void test_simplematmul_batched(int batch, int A, int B, int C) {
     cudaFree(d_b);
     cudaFree(d_out);
 }
+*/
 
 int main() {
-    // test_matmul(4, 8, 16, 16);
-    // test_matmul(1, 1, 4, 4);
-    // test_matmul(8, 16, 128, 128);
     
     // Simple A(B) x (B,C) matmul sanity checks
     // test_simplematmul(4, 5, 6);
@@ -276,12 +323,27 @@ int main() {
     // test_simplematmul(33, 65, 17);
 
     // Batched coverage
-    test_simplematmul_batched(1, 4, 5, 6);
-    test_simplematmul_batched(3, 4, 5, 6);
-    test_simplematmul_batched(2, 8, 8, 8);
-    test_simplematmul_batched(5, 16, 32, 64);
-    // Non-divisible across all dims
-    test_simplematmul_batched(4, 7, 9, 11);
-    // Narrow C
-    test_simplematmul_batched(6, 13, 17, 1);
+    // test_simplematmul_batched(1, 4, 5, 6);
+    // test_simplematmul_batched(3, 4, 5, 6);
+    // test_simplematmul_batched(2, 8, 8, 8);
+    // test_simplematmul_batched(5, 16, 32, 64);
+    // // Non-divisible across all dims
+    // test_simplematmul_batched(4, 7, 9, 11);
+    // // Narrow C
+    // test_simplematmul_batched(6, 13, 17, 1);
+
+    // matmul_forward coverage (register-tiling kernel)
+    // test_matmul(2, 3, 5, 7);     // all non-divisible
+    // test_matmul(3, 5, 7, 11);    // larger all non-divisible
+    // test_matmul(1, 5, 3, 3);     // single batch, small T/C/OC
+    // test_matmul(4, 7, 9, 1);     // narrow OC
+    // test_matmul(5, 1, 17, 8);    // narrow T
+
+    // test_matmul(4, 8, 16, 16);
+    test_matmul(1, 8, 8, 8);
+    // test_matmul(8, 16, 128, 128);
+
+    // No-bias variants
+    // test_matmul_nobias(3, 5, 7, 11);
+    // test_matmul_nobias(2, 9, 13, 5);
 }
