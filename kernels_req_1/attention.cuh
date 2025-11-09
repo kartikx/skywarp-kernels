@@ -3,7 +3,7 @@
 
 #include <cuda_runtime.h>
 #include "../utils/cuda_utils.cuh"
-#include "softmax.cuh"
+#include "../kernels/softmax.cuh"
 #include <mma.h>
 
 using namespace nvcuda;
