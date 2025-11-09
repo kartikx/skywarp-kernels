@@ -7,11 +7,11 @@
 #SBATCH --nodes=1
 #SBATCH --ntasks-per-node=1
 #SBATCH --cpus-per-task=1
-#SBATCH --constraint="projects"
+#SBATCH --constraint="projects,perf,nvperf"
 #SBATCH --gpus-per-node=1
 #SBATCH --gpu-bind=closest
 #SBATCH --account=bche-delta-gpu
-#SBATCH -t 00:25:00
+#SBATCH -t 00:10:00
 
 module reset
 module load cuda/12.4
@@ -52,7 +52,14 @@ srun ./test_gpt2 > test_gpt2.log 2>&1
 # Please make sure to set it back to "projects" for standard testing.
 
 # --Generate nsys profile information, output will be in test_gpt2_nsys_prof.out--
-# srun nsys profile --stats=true ./test_gpt2 > test_gpt2_nsys_prof.out
+srun nsys profile --stats=true ./test_gpt2 > test_gpt2_nsys_prof.out
 
 # --Generate analysis_file.ncu-rep with a detailed profiling result---
-# ncu --set full -f -o analysis_file ./test_gpt2 > test_gpt2.out
+ncu --set full -f -o analysis_file ./test_gpt2 > test_gpt2.out
+
+# --Generate sanitizer output--
+# SANITIZER_FLAGS="--show-backtrace no --print-limit 5 --error-exitcode -1 --destroy-on-device-error kernel"
+
+# srun compute-sanitizer --tool memcheck $SANITIZER_FLAGS ./test_gpt2
+# srun compute-sanitizer --tool initcheck $SANITIZER_FLAGS ./test_gpt2
+# srun compute-sanitizer --tool synccheck $SANITIZER_FLAGS ./test_gpt2
