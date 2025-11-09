@@ -22,10 +22,15 @@
 #include "utils/cuda_utils.cuh"
 
 // kernels 
+#ifdef USE_KERNELS_REQ_3
+#include "kernels_req_3/attention.cuh"
+#include "kernels_req_3/layernorm.cuh"
+#else
 #include "kernels/attention.cuh"
+#include "kernels/layernorm.cuh"
+#endif
 #include "kernels/encoder.cuh"
 #include "kernels/gelu.cuh"
-#include "kernels/layernorm.cuh"
 #include "kernels/matmul.cuh"
 #include "kernels/residual.cuh"
 

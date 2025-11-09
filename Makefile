@@ -6,6 +6,12 @@ CFLAGS = -O3 -arch=sm_86 -std=c++11 -rdc=true -g -lineinfo
 CUBLAS_INCLUDES = -I/usr/local/cuda/include
 CUBLAS_LIBS = -L/usr/local/cuda/lib64 -lcublas -lcublasLt
 
+# Build mode selection (e.g., make MODE=req_3 ...)
+MODE ?= base
+ifeq ($(MODE),req_3)
+CFLAGS += -DUSE_KERNELS_REQ_3
+endif
+
 # Kernel files
 KERNELS = $(wildcard kernels/*.cuh)
 CPU_KERNELS = $(wildcard cpu_kernels/*.cuh)
