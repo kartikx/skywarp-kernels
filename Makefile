@@ -10,6 +10,19 @@ CUBLAS_LIBS = -L/usr/local/cuda/lib64 -lcublas -lcublasLt
 
 # Build mode selection (e.g., make MODE=req_3 ...)
 MODE ?= base
+
+ifeq ($(MODE),req_0)
+CFLAGS += -DUSE_KERNELS_REQ_0
+endif
+
+ifeq ($(MODE),req_1)
+CFLAGS += -DUSE_KERNELS_REQ_1
+endif
+
+ifeq ($(MODE),req_2)
+CFLAGS += -DUSE_KERNELS_REQ_2
+endif
+
 ifeq ($(MODE),req_3)
 CFLAGS += -DUSE_KERNELS_REQ_3
 endif
