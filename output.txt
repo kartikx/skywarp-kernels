@@ -1,0 +1,150 @@
+Starting test_gpt2_kernels
+test-gpt2-kernels - TF32 Mode is turned ON.
+test-gpt2-kernels - Allocated 221 MiB for activations
+--------------------- encoder Kernel Passed (max err 0.000000, RMSE 0.000000) ---------------------
+
+______________________________ Layer 0 ______________________________
+--------------------- layernorm Kernel Passed (max err 0.000000, RMSE 0.000000) ---------------------
+===================== matmul KERNEL FAILED: 265393 mismatches (max err 59.601025, RMSE 0.510250) =====================
+--------------------- attention Kernel Passed (max err 0.000000, RMSE 0.000000) ---------------------
+===================== matmul KERNEL FAILED: 66684 mismatches (max err 46.466240, RMSE 0.519107) =====================
+--------------------- residual Kernel Passed (max err 0.000000, RMSE 0.000000) ---------------------
+--------------------- layernorm Kernel Passed (max err 0.000001, RMSE 0.000000) ---------------------
+===================== matmul KERNEL FAILED: 383768 mismatches (max err 1484.402466, RMSE 11.131860) =====================
+--------------------- gelu Kernel Passed (max err 0.000000, RMSE 0.000000) ---------------------
+===================== matmul KERNEL FAILED: 93564 mismatches (max err 5486.219238, RMSE 281.905395) =====================
+--------------------- residual Kernel Passed (max err 0.000000, RMSE 0.000000) ---------------------
+
+______________________________ Layer 1 ______________________________
+--------------------- layernorm Kernel Passed (max err 0.000001, RMSE 0.000000) ---------------------
+===================== matmul KERNEL FAILED: 273142 mismatches (max err 2467.912598, RMSE 29.256678) =====================
+--------------------- attention Kernel Passed (max err 0.000001, RMSE 0.000000) ---------------------
+===================== matmul KERNEL FAILED: 87228 mismatches (max err 1258.114136, RMSE 28.064280) =====================
+--------------------- residual Kernel Passed (max err 0.000000, RMSE 0.000000) ---------------------
+--------------------- layernorm Kernel Passed (max err 0.000001, RMSE 0.000000) ---------------------
+===================== matmul KERNEL FAILED: 364930 mismatches (max err 3012.484375, RMSE 28.658643) =====================
+--------------------- gelu Kernel Passed (max err 0.000000, RMSE 0.000000) ---------------------
+===================== matmul KERNEL FAILED: 89268 mismatches (max err 30674.642578, RMSE 524.099752) =====================
+--------------------- residual Kernel Passed (max err 0.000000, RMSE 0.000000) ---------------------
+
+______________________________ Layer 2 ______________________________
+--------------------- layernorm Kernel Passed (max err 0.000001, RMSE 0.000000) ---------------------
+===================== matmul KERNEL FAILED: 277915 mismatches (max err 63046.917969, RMSE 239.804008) =====================
+--------------------- attention Kernel Passed (max err 0.000000, RMSE 0.000000) ---------------------
+===================== matmul KERNEL FAILED: 87516 mismatches (max err 3021.518799, RMSE 43.219100) =====================
+--------------------- residual Kernel Passed (max err 0.000000, RMSE 0.000000) ---------------------
+--------------------- layernorm Kernel Passed (max err 0.000001, RMSE 0.000000) ---------------------
+===================== matmul KERNEL FAILED: 376643 mismatches (max err 25395.460938, RMSE 74.621477) =====================
+--------------------- gelu Kernel Passed (max err 0.000000, RMSE 0.000000) ---------------------
+===================== matmul KERNEL FAILED: 90612 mismatches (max err 52761.628906, RMSE 838.372944) =====================
+--------------------- residual Kernel Passed (max err 0.000000, RMSE 0.000000) ---------------------
+
+______________________________ Layer 3 ______________________________
+--------------------- layernorm Kernel Passed (max err 0.000001, RMSE 0.000000) ---------------------
+===================== matmul KERNEL FAILED: 281396 mismatches (max err 5357.439941, RMSE 58.032117) =====================
+--------------------- attention Kernel Passed (max err 0.000001, RMSE 0.000000) ---------------------
+===================== matmul KERNEL FAILED: 86981 mismatches (max err 2224.469238, RMSE 70.127838) =====================
+--------------------- residual Kernel Passed (max err 0.000000, RMSE 0.000000) ---------------------
+--------------------- layernorm Kernel Passed (max err 0.000001, RMSE 0.000000) ---------------------
+===================== matmul KERNEL FAILED: 381447 mismatches (max err 5533.631348, RMSE 69.986522) =====================
+--------------------- gelu Kernel Passed (max err 0.000000, RMSE 0.000000) ---------------------
+===================== matmul KERNEL FAILED: 91207 mismatches (max err 15665.368164, RMSE 825.198927) =====================
+--------------------- residual Kernel Passed (max err 0.000000, RMSE 0.000000) ---------------------
+
+______________________________ Layer 4 ______________________________
+--------------------- layernorm Kernel Passed (max err 0.000001, RMSE 0.000000) ---------------------
+===================== matmul KERNEL FAILED: 281857 mismatches (max err 4801.157715, RMSE 57.416135) =====================
+--------------------- attention Kernel Passed (max err 0.000001, RMSE 0.000000) ---------------------
+===================== matmul KERNEL FAILED: 86821 mismatches (max err 2313.538818, RMSE 46.172802) =====================
+--------------------- residual Kernel Passed (max err 0.000000, RMSE 0.000000) ---------------------
+--------------------- layernorm Kernel Passed (max err 0.000001, RMSE 0.000000) ---------------------
+===================== matmul KERNEL FAILED: 380088 mismatches (max err 4263.611816, RMSE 38.494402) =====================
+--------------------- gelu Kernel Passed (max err 0.000000, RMSE 0.000000) ---------------------
+===================== matmul KERNEL FAILED: 91731 mismatches (max err 21467.685547, RMSE 1002.886458) =====================
+--------------------- residual Kernel Passed (max err 0.000000, RMSE 0.000000) ---------------------
+
+______________________________ Layer 5 ______________________________
+--------------------- layernorm Kernel Passed (max err 0.000001, RMSE 0.000000) ---------------------
+===================== matmul KERNEL FAILED: 282941 mismatches (max err 66262.445312, RMSE 214.401480) =====================
+--------------------- attention Kernel Passed (max err 0.000001, RMSE 0.000000) ---------------------
+===================== matmul KERNEL FAILED: 87464 mismatches (max err 2327.551514, RMSE 68.909916) =====================
+--------------------- residual Kernel Passed (max err 0.000000, RMSE 0.000000) ---------------------
+--------------------- layernorm Kernel Passed (max err 0.000001, RMSE 0.000000) ---------------------
+===================== matmul KERNEL FAILED: 381117 mismatches (max err 26291.529297, RMSE 95.534459) =====================
+--------------------- gelu Kernel Passed (max err 0.000000, RMSE 0.000000) ---------------------
+===================== matmul KERNEL FAILED: 92493 mismatches (max err 24484.289062, RMSE 1045.696784) =====================
+--------------------- residual Kernel Passed (max err 0.000000, RMSE 0.000000) ---------------------
+
+______________________________ Layer 6 ______________________________
+--------------------- layernorm Kernel Passed (max err 0.000001, RMSE 0.000000) ---------------------
+===================== matmul KERNEL FAILED: 282093 mismatches (max err 55786.410156, RMSE 188.731879) =====================
+--------------------- attention Kernel Passed (max err 0.000001, RMSE 0.000000) ---------------------
+===================== matmul KERNEL FAILED: 88102 mismatches (max err 2482.205322, RMSE 53.303769) =====================
+--------------------- residual Kernel Passed (max err 0.000000, RMSE 0.000000) ---------------------
+--------------------- layernorm Kernel Passed (max err 0.000001, RMSE 0.000000) ---------------------
+===================== matmul KERNEL FAILED: 380146 mismatches (max err 8790.068359, RMSE 76.685760) =====================
+--------------------- gelu Kernel Passed (max err 0.000000, RMSE 0.000000) ---------------------
+===================== matmul KERNEL FAILED: 93001 mismatches (max err 34368.562500, RMSE 1304.573413) =====================
+--------------------- residual Kernel Passed (max err 0.000000, RMSE 0.000000) ---------------------
+
+______________________________ Layer 7 ______________________________
+--------------------- layernorm Kernel Passed (max err 0.000001, RMSE 0.000000) ---------------------
+===================== matmul KERNEL FAILED: 283158 mismatches (max err 14624.979492, RMSE 112.960104) =====================
+--------------------- attention Kernel Passed (max err 0.000001, RMSE 0.000000) ---------------------
+===================== matmul KERNEL FAILED: 87446 mismatches (max err 4736.739746, RMSE 65.264499) =====================
+--------------------- residual Kernel Passed (max err 0.000000, RMSE 0.000000) ---------------------
+--------------------- layernorm Kernel Passed (max err 0.000001, RMSE 0.000000) ---------------------
+===================== matmul KERNEL FAILED: 381201 mismatches (max err 9975.629883, RMSE 101.581461) =====================
+--------------------- gelu Kernel Passed (max err 0.000000, RMSE 0.000000) ---------------------
+===================== matmul KERNEL FAILED: 93752 mismatches (max err 62864.375000, RMSE 1722.981577) =====================
+--------------------- residual Kernel Passed (max err 0.000000, RMSE 0.000000) ---------------------
+
+______________________________ Layer 8 ______________________________
+--------------------- layernorm Kernel Passed (max err 0.000001, RMSE 0.000000) ---------------------
+===================== matmul KERNEL FAILED: 283244 mismatches (max err 34135.179688, RMSE 197.735216) =====================
+--------------------- attention Kernel Passed (max err 0.000000, RMSE 0.000000) ---------------------
+===================== matmul KERNEL FAILED: 88858 mismatches (max err 4100.106445, RMSE 62.845570) =====================
+--------------------- residual Kernel Passed (max err 0.000000, RMSE 0.000000) ---------------------
+--------------------- layernorm Kernel Passed (max err 0.000001, RMSE 0.000000) ---------------------
+===================== matmul KERNEL FAILED: 381822 mismatches (max err 11393.623047, RMSE 116.924705) =====================
+--------------------- gelu Kernel Passed (max err 0.000000, RMSE 0.000000) ---------------------
+===================== matmul KERNEL FAILED: 94435 mismatches (max err 162712.656250, RMSE 2387.789024) =====================
+--------------------- residual Kernel Passed (max err 0.000000, RMSE 0.000000) ---------------------
+
+______________________________ Layer 9 ______________________________
+--------------------- layernorm Kernel Passed (max err 0.000001, RMSE 0.000000) ---------------------
+===================== matmul KERNEL FAILED: 283606 mismatches (max err 32402.712891, RMSE 276.823778) =====================
+--------------------- attention Kernel Passed (max err 0.000000, RMSE 0.000000) ---------------------
+===================== matmul KERNEL FAILED: 89833 mismatches (max err 18228.906250, RMSE 131.804261) =====================
+--------------------- residual Kernel Passed (max err 0.000000, RMSE 0.000000) ---------------------
+--------------------- layernorm Kernel Passed (max err 0.000001, RMSE 0.000000) ---------------------
+===================== matmul KERNEL FAILED: 382443 mismatches (max err 32251.468750, RMSE 290.174858) =====================
+--------------------- gelu Kernel Passed (max err 0.000000, RMSE 0.000000) ---------------------
+===================== matmul KERNEL FAILED: 95040 mismatches (max err 335739.750000, RMSE 3597.128224) =====================
+--------------------- residual Kernel Passed (max err 0.000000, RMSE 0.000000) ---------------------
+
+______________________________ Layer 10 ______________________________
+--------------------- layernorm Kernel Passed (max err 0.000001, RMSE 0.000000) ---------------------
+===================== matmul KERNEL FAILED: 282963 mismatches (max err 79239.867188, RMSE 687.957214) =====================
+--------------------- attention Kernel Passed (max err 0.000001, RMSE 0.000000) ---------------------
+===================== matmul KERNEL FAILED: 89719 mismatches (max err 33257.343750, RMSE 261.700666) =====================
+--------------------- residual Kernel Passed (max err 0.000000, RMSE 0.000000) ---------------------
+--------------------- layernorm Kernel Passed (max err 0.000001, RMSE 0.000000) ---------------------
+===================== matmul KERNEL FAILED: 382827 mismatches (max err 83838.210938, RMSE 1209.951303) =====================
+--------------------- gelu Kernel Passed (max err 0.000000, RMSE 0.000000) ---------------------
+===================== matmul KERNEL FAILED: 95687 mismatches (max err 750498.875000, RMSE 6315.416626) =====================
+--------------------- residual Kernel Passed (max err 0.000000, RMSE 0.000000) ---------------------
+
+______________________________ Layer 11 ______________________________
+--------------------- layernorm Kernel Passed (max err 0.000001, RMSE 0.000000) ---------------------
+===================== matmul KERNEL FAILED: 283688 mismatches (max err 323008.312500, RMSE 2799.639389) =====================
+--------------------- attention Kernel Passed (max err 0.000001, RMSE 0.000000) ---------------------
+===================== matmul KERNEL FAILED: 93065 mismatches (max err 106023.289062, RMSE 774.637682) =====================
+--------------------- residual Kernel Passed (max err 0.000000, RMSE 0.000000) ---------------------
+--------------------- layernorm Kernel Passed (max err 0.000001, RMSE 0.000000) ---------------------
+===================== matmul KERNEL FAILED: 381938 mismatches (max err 304887.437500, RMSE 4804.950522) =====================
+--------------------- gelu Kernel Passed (max err 0.000000, RMSE 0.000000) ---------------------
+===================== matmul KERNEL FAILED: 95930 mismatches (max err 2125256.000000, RMSE 72733.694249) =====================
+--------------------- residual Kernel Passed (max err 0.000000, RMSE 0.000000) ---------------------
+--------------------- layernorm Kernel Passed (max err 0.000003, RMSE 0.000000) ---------------------
+_______________________________ All kernel tests done! _______________________________
