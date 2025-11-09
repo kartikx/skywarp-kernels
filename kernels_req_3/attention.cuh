@@ -3,7 +3,7 @@
 
 #include <cuda_runtime.h>
 #include "../utils/cuda_utils.cuh"
-#include "../kernels_req_3/softmax.cuh"
+#include "softmax.cuh"
 
 #define PERMUTE_BLOCK_SIZE 256
 #define UNPERMUTE_BLOCK_SIZE 256
