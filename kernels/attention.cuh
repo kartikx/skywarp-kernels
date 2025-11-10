@@ -131,6 +131,7 @@ void attention_forward(float* out, float* qkvr, float* att, float* inp, int B, i
     dim3 permuteGridDim(CEIL_DIV(permute_output_size, PERMUTE_BLOCK_SIZE));
 
     permute_kernel<<<permuteGridDim, permuteBlockDim>>>(q, k, v, inp, B, T, NH, HS);
+    cudaCheck(cudaDeviceSynchronize());
 
     // Attention matmul: Q @ K^T
     // Compute pre-attention scores (B, NH, T, T)
