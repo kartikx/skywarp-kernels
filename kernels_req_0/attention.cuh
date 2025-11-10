@@ -75,24 +75,78 @@ __global__ void unpermute_kernel(float* inp, float *out, int B, int T, int NH, i
 // consider when B = NH = 1, Q is (T, HS), K is (T, HS), preatt is [T, T]
 // out[i, j] = (sum over k = 0 to k = HS-1) Q[i, k] * K^T[k, j]
 //           = (sum over k = 0 to k = HS-1) Q[i, k] * K[j, k]
+// TODO - kartikx there's duplication with matmul. Perhaps we could use a single kernel for both.
 __global__ void pre_attn_kernel(float* preatt, float* q, float* k, int B, int NH, int T, int HS) {
-    int batch_idx = blockIdx.x;
-    // Compute global x, y from block and thread indices
-    int x = blockIdx.y * blockDim.x + threadIdx.x;
-    int y = blockIdx.z * blockDim.y + threadIdx.y;
-    
-    // Boundary check
-    if (x >= T || y >= T) {
-        return;
+    // K is tranposed, so is k_shared.
+    __shared__ float k_shared[TSZ_COLS][TSZ_STRIPS];
+    float q_regs[TSZ_STRIPS];
+    float preatt_regs[TSZ_COLS] = {0.0f};
+
+    int batch_idx = blockIdx.y;
+
+    // 1D indexing.
+    int tid = threadIdx.x;
+
+    int ktile_row = tid / TSZ_STRIPS;
+    // Consecutive threads load consecutive values from the same row of weight.
+    // Hence, we get coalesced memory access.
+    int ktile_col = tid % TSZ_STRIPS;
+
+    // Each batch is launched in a separate block.
+    const float* q_ptr = q + batch_idx * T * HS;
+    const float* k_ptr = k + batch_idx * T * HS;
+    float* preatt_ptr = preatt + batch_idx * T * T;
+
+    int blocks_per_row = CEIL_DIV(T, TSZ_COLS);
+
+    // Output row and col of the first entry that will be stored by this thread.
+    // This depends on how you launch your kernel.
+    int output_row = (blockIdx.x / blocks_per_row) * TSZ_ROWS + threadIdx.x;
+    int output_col = blockIdx.x % blocks_per_row * TSZ_COLS;
+
+    // k is the offset from which you start reading into input.
+    for (int k=0; k<HS; k+=TSZ_STRIPS) {
+        // Loadq_regs 
+        if (output_row < T) {
+            for (int i=0; i<TSZ_STRIPS; i++) {
+                int k_i = k + i;
+                q_regs[i] = (k_i < HS) ? q_ptr[output_row * HS + k_i] : 0.0f;
+            }
+        } else {
+            for (int i=0; i<TSZ_STRIPS; i++) {
+                q_regs[i] = 0.0f;
+            }
+        }
+
+        // Load k_shared.
+        int k_row = output_col + ktile_row;
+        int k_col = k + ktile_col;
+        if (k_row < T && k_col < HS) {
+            k_shared[ktile_row][ktile_col] = k_ptr[k_row * HS + k_col];
+        } else {
+            k_shared[ktile_row][ktile_col] = 0.0f;
+        }
+
+        __syncthreads();
+
+        for (int i=0; i<TSZ_COLS; i++) {
+            for (int j=0; j<TSZ_STRIPS; j++) {
+                // Take care of tranposed k_shared.
+                preatt_regs[i] += q_regs[j] * k_shared[i][j];
+            }
+        }
+
+        __syncthreads();
     }
-    
-    float* q_start = q + batch_idx * T * HS + x * HS;
-    float* k_start = k + batch_idx * T * HS + y * HS;
-    float sum = 0.0f;
-    for (int k = 0; k < HS; k++) {
-        sum += q_start[k] * k_start[k];
+
+    if (output_row < T && output_col < T) {
+        for (int i=0; i<TSZ_COLS; i++) {
+            int store_col = output_col + i;
+            if (store_col < T) {
+                preatt_ptr[output_row * T + store_col] = preatt_regs[i];
+            }
+        }
     }
-    preatt[batch_idx * T * T + x * T + y] = sum;
 }
 
 // Attention matmul: P @ V, where P holds the attention probabilities
@@ -190,9 +244,14 @@ void attention_forward(float* out, float* qkvr, float* att, float* inp, int B, i
     // Attention matmul: Q @ K^T
     // Compute pre-attention scores (B, NH, T, T)
     float* preatt = inp;
-    dim3 preatt_block(ATTN_TILE_SIZE, ATTN_TILE_SIZE);
-    dim3 preatt_grid(B * NH, CEIL_DIV(T, ATTN_TILE_SIZE), CEIL_DIV(T, ATTN_TILE_SIZE));
+    dim3 preatt_block(TSZ_ROWS, 1, 1);
+
+    int blocks_per_row = CEIL_DIV(T, TSZ_COLS);
+    int blocks_per_col = CEIL_DIV(T, TSZ_ROWS);
+    dim3 preatt_grid(blocks_per_row * blocks_per_col, B*NH, 1);
+
     pre_attn_kernel<<<preatt_grid, preatt_block>>>(preatt, q, k, B, NH, T, HS);
+
     cudaCheck(cudaGetLastError());
     cudaCheck(cudaDeviceSynchronize());
     
@@ -200,13 +259,16 @@ void attention_forward(float* out, float* qkvr, float* att, float* inp, int B, i
     float scale = 1.0 / sqrtf(HS);
     softmax_forward_kernel<<<B * NH, T>>>(att, scale, preatt, B * NH, T);
 
+    cudaCheck(cudaGetLastError());
+    cudaCheck(cudaDeviceSynchronize());
+
     float* vaccum = inp;
 
     // Attention matmul: P @ V, where P holds the attention probabilities
     // (B, NH, T, T) @ (B, NH, T, HS) -> (B, NH, T, HS)
     dim3 attn_matmul_block(TSZ_ROWS, 1, 1);
-    int blocks_per_row = CEIL_DIV(HS, TSZ_COLS);
-    int blocks_per_col = CEIL_DIV(T, TSZ_ROWS);
+    blocks_per_row = CEIL_DIV(HS, TSZ_COLS);
+    blocks_per_col = CEIL_DIV(T, TSZ_ROWS);
 
     dim3 attn_matmul_grid(blocks_per_row * blocks_per_col, B*NH, 1);
     attn_matmul_kernel<<<attn_matmul_grid, attn_matmul_block>>>(vaccum, att, v, B, NH, T, HS);
