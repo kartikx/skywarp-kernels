@@ -50,6 +50,7 @@ __global__ void layernorm_forward_kernel(float* out, float* mean, float* rstd, c
 
     // Calculate mean 
     float m = input_sums[0] / (float) C; 
+    __syncthreads(); 
 
     // Follow same pattern for variance, reuse the shared memory
     sum = 0.0f; 
@@ -73,6 +74,7 @@ __global__ void layernorm_forward_kernel(float* out, float* mean, float* rstd, c
 
     // Calculate stdev 
     float inv_std = rsqrtf(input_sums[0] / (float)C + 1e-5f);
+    __syncthreads(); 
 
     // Normalize
     for (int c = tid; c < C; c += stride) {

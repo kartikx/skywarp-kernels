@@ -152,6 +152,8 @@ void attention_forward(float* out, float* qkvr, float* att, float* inp, int B, i
     // softmax_forward_kernel<<<B * NH, T>>>(att, scale, preatt, B * NH, T); 
 
     softmax_forward_kernel<<<B * NH * T, softmax_block_size, softmax_block_size * sizeof(float)>>>(att, scale, preatt, B * NH, T); 
+    cudaCheck(cudaGetLastError());
+    cudaCheck(cudaDeviceSynchronize());
 
     float* vaccum = inp;
     // Attention matmul: P @ V, where P holds the attention probabilities

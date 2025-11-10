@@ -42,6 +42,7 @@ __global__ void softmax_forward_kernel(float* out, float inv_temperature, const 
     
     // maximum value is at the 0th index
     float max_val = shared_mem[0];
+    __syncthreads(); 
     
     // Same pattern for ev
     float sum = 0.0f;
@@ -62,6 +63,7 @@ __global__ void softmax_forward_kernel(float* out, float inv_temperature, const 
     }
     
     float sum_val = shared_mem[0];
+    __syncthreads(); 
     
     float norm = 1.0f / sum_val;
     for (int i = tid; i <= own_pos; i += stride) {
