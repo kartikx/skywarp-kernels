@@ -7,7 +7,7 @@
 #include "cpu_kernels/local_attention.cuh"
 
 //! TODO: Include your local attention kernel here!
-// #include "kernels/local_attention.cuh"
+#include "./kernels_req_8/local_attention.cuh"
 
 #define cudaCheck(call) do { \
     cudaError_t err = call; \
@@ -177,36 +177,42 @@ int main() {
 
         // --------------- Your GPU implementation test ---------------
         
-        // int tensor_size = batch_size * seq_length * num_heads * head_dim;
+        int tensor_size = batch_size * seq_length * num_heads * head_dim;
 
-        // float *device_input;         // queries, keys, values on device
-        // float *device_scratch;       // scratch space for intermediate calculations
-        // float *device_output;
+        float *device_input;         // queries, keys, values on device
+        float *device_scratch;       // scratch space for intermediate calculations
+        float *device_output;
         
-        // cudaCheck(cudaMalloc((void**)&device_input, tensor_size * 3 * sizeof(float)));
-        // cudaCheck(cudaMalloc((void**)&device_scratch, tensor_size * 3 * sizeof(float)));
-        // cudaCheck(cudaMalloc((void**)&device_output, tensor_size * sizeof(float)));
+        cudaCheck(cudaMalloc((void**)&device_input, tensor_size * 3 * sizeof(float)));
+        cudaCheck(cudaMalloc((void**)&device_scratch, tensor_size * 3 * sizeof(float)));
+        cudaCheck(cudaMalloc((void**)&device_output, tensor_size * sizeof(float)));
         
-        // cudaCheck(cudaMemcpy(device_input, input_data, tensor_size * 3 * sizeof(float), 
-        //                     cudaMemcpyHostToDevice));
+        cudaCheck(cudaMemcpy(device_input, input_data, tensor_size * 3 * sizeof(float), 
+                            cudaMemcpyHostToDevice));
         
         // //! TODO: Call your GPU implementation here
-        // local_attention_forward<<<..,..>>>(...);
+        local_attention_forward(
+            device_output,
+            device_scratch,
+            device_input, 
+            batch_size,
+            seq_length,
+            num_heads,
+            head_dim
+        );
         
-        // cudaCheck(cudaGetLastError());
+        // Copy results back to host for comparison
+        float* host_outputs = (float*) malloc(tensor_size * sizeof(float));
+        cudaCheck(cudaMemcpy(host_outputs, device_output, tensor_size * sizeof(float), 
+                            cudaMemcpyDeviceToHost));
         
-        // // Copy results back to host for comparison
-        // float* host_outputs = (float*) malloc(tensor_size * sizeof(float));
-        // cudaCheck(cudaMemcpy(host_outputs, device_output, tensor_size * sizeof(float), 
-        //                     cudaMemcpyDeviceToHost));
+        compare_arrays(host_outputs, expected_outputs, tensor_size, input_filepath);
         
-        // compare_arrays(host_outputs, expected_outputs, tensor_size, input_filepath);
+        cudaCheck(cudaFree(device_input));
+        cudaCheck(cudaFree(device_scratch));
+        cudaCheck(cudaFree(device_output));
         
-        // cudaCheck(cudaFree(device_input));
-        // cudaCheck(cudaFree(device_scratch));
-        // cudaCheck(cudaFree(device_output));
-        
-        // free(host_outputs);
+        free(host_outputs);
 
         free(input_data);
         free(expected_outputs);
