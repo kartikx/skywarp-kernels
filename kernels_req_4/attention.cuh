@@ -3,165 +3,154 @@
 
 #include <cuda_runtime.h>
 #include "../utils/cuda_utils.cuh"
-#include "softmax.cuh"
+// import assert
+#include <cassert>
+#include <cmath>
 
-#define PERMUTE_BLOCK_SIZE 256
-#define UNPERMUTE_BLOCK_SIZE 256
-#define ATTN_TILE_SIZE 32  // Tile size for attention kernels (32x32 = 1024 threads max)
+// define cdiv with guard
+#ifndef CDIV
+#define CDIV(x, y) (((x) + (y) - 1) / (y))
+#endif
 
-// input: [B, T, 3*C]
-// input is q, k, v such that each is of size dimension C. Access B -> T -> BH -> D
-// d = HS = C/NH
-// We want to split it up by head such that the access is B -> NH -> T -> D.
-// B: Batch, T: Tokens, NH: Number of heads, d: Dimensionality of the heads. 
-__global__ void permute_kernel(float* q, float* k, float* v, const float* inp, int B, int T, int NH, int d) {
-    // We launch our grid to cover the output (permuted) This would be B -> NH -> T -> D
-    int output_idx = blockIdx.x * blockDim.x + threadIdx.x;
+#include <mma.h>
+using namespace nvcuda;
+#define WMMA_M 16  // Output tile rows
+#define WMMA_N 16  // Output tile cols
+#define WMMA_K 8   // Inner dimension (K for TF32)
 
-    int d_ = output_idx % d;
-    int n = (output_idx / d) % T;
-    int nh_idx = (output_idx / (d * T)) % NH;
-    int b = (output_idx / (d * T * NH));
+#define FA_BLOCK_SIZE_1D 128
 
-    // Input follows the indexing scheme B -> T -> NH -> D
-    int input_idx = b * (T * 3 * NH * d) + n * (3 * NH * d) + nh_idx * d + d_;
+template<int Br, int Bc, int d>
+// each block outputs (Br, d) for one head of one batch
+__global__ void flash_attn_v1_kernel(float* __restrict__ out, // with logical shape (batchsize, seq_len, num_heads, head_dim)
+                                    // aka (batchsize, seq_len, C) where C = num_heads * head_dim
+                                 const float* __restrict__ inp, // physical shape (batchsize, seq_len, 3 * channels)
+                                 // with logical shape (batchsize, seq_len, 3, num_heads, head_dim)
+                                 // where channels = num_heads * head_dim
+                                 // within the (3 * channel) dim, ordered as [All_Q, All_K, All_V]
+                                 // within each of Q, K, V, ordered as [head1, head2, ..., headN]
+                                 int batchsize, 
+                                 int seq_len, 
+                                 int head_dim, 
+                                 int num_heads,
+                                 int hidden_dim,
+                                 float scale,
+                                 // strides for inp
+                                 int inp_stride_b, int inp_stride_t, int inp_stride_h,
+                                 // strides for out
+                                 int out_stride_b, int out_stride_t, int out_stride_h
+                                 ) {
+    // each block handles (Br, Bc) tokens for one head of one batch
+    int idx_batch = blockIdx.x;
+    int idx_head = blockIdx.y;
+    int q_chunk_idx = blockIdx.z;
 
-    // TODO - it should not happen, but if bugs arise we can also check input_idx to be in the range of input_size.
-    // int input_size = B * T * 3 * NH * d;
-
-    int output_size = B * T * NH * d;
-    if (output_idx < output_size) {
-        q[output_idx] = inp[input_idx];
-        k[output_idx] = inp[input_idx + (NH * d)];
-        v[output_idx] = inp[input_idx + (2 * NH * d)];
-    } 
-}
-
-__global__ void unpermute_kernel(float* inp, float *out, int B, int T, int NH, int d) {
-    // Linear index will be from 0 .. B * N * NH * d, which we treat as the output_index (unpermuted) (B -> N -> NH -> d)
-    // Output index = b * (B * N * NH * d) + n * (NH * d) + (nh_idx * d) + d_
-    // Input index is permuted (B -> NH -> N -> D)
-
-    int output_idx = blockIdx.x * blockDim.x + threadIdx.x;
-
-    int d_ = output_idx % d;
-    int nh_idx = (output_idx / d) % NH;
-    int n = (output_idx / (d * NH)) % T;
-    int b = output_idx / (d * NH * T);
-
-    int input_idx = b * (NH * T * d) + nh_idx * (T * d) + n * (d) + d_;
-
-    size_t input_size = B * T * NH * d;
-    size_t output_size = input_size;
-    if (output_idx < output_size && input_idx < input_size) {
-        out[output_idx] = inp[input_idx];
-    }
-}
-
-// q and k are (B, NH, T, HS)
-// preatt is (B, NH, T, T)
-// Tiled version: launched with grid(B * NH, CEIL_DIV(T, TILE), CEIL_DIV(T, TILE)) and block(TILE, TILE)
-// consider when B = NH = 1, Q is (T, HS), K is (T, HS), preatt is [T, T]
-// out[i, j] = (sum over k = 0 to k = HS-1) Q[i, k] * K^T[k, j]
-//           = (sum over k = 0 to k = HS-1) Q[i, k] * K[j, k]
-__global__ void pre_attn_kernel(float* preatt, float* q, float* k, int B, int NH, int T, int HS) {
-    int batch_idx = blockIdx.x;
-    // Compute global x, y from block and thread indices
-    int x = blockIdx.y * blockDim.x + threadIdx.x;
-    int y = blockIdx.z * blockDim.y + threadIdx.y;
+    int token_start_q = q_chunk_idx * Br;
+    if (token_start_q >= seq_len) return; 
     
-    // Boundary check
-    if (x >= T || y >= T) {
-        return;
+    // SM level offsets
+    long long input_base_offset = static_cast<long long>(idx_batch) * inp_stride_b + 
+                                 static_cast<long long>(idx_head) * head_dim;
+    const float* inp_ptr_base = inp + input_base_offset;
+
+    long long output_base_offset = static_cast<long long>(idx_batch) * out_stride_b +
+                                  static_cast<long long>(idx_head) * head_dim;
+    float* out_ptr_base = out + output_base_offset;
+
+    int q_offset = 0;
+    int k_offset = num_heads * head_dim;
+    int v_offset = 2 * num_heads * head_dim;
+
+    extern __shared__ float smem[];
+    float* s_Q = smem; // [Br, d]
+    float* s_K = s_Q + Br * d; // [Bc, d]
+    float* s_V = s_K + Bc * d; // [Bc, d]
+    float* s_S = s_V + Bc * d; // [Br, Bc]
+    float* s_O = s_S + Br * Bc; // [Br, d], output accumulator, initialized to zeros
+    // runtime stats
+    float* s_m =  s_O + Br * d; // [Br], current max logits, initialized to -inf
+    float* s_m_new = s_m + Br; // [Br]
+    float* s_m_tilde = s_m_new + Br; // [Br]
+    float* s_l = s_m_tilde + Br; // [Br], current sum exp, initialized to 0
+    float* s_l_tilde = s_l + Br; // [Br]
+    float* s_l_new = s_l_tilde + Br; // [Br]
+
+    int tid = threadIdx.x;
+    int num_threads = blockDim.x;
+    int warp_id = tid / 32;         
+    int lane_id = tid % 32;         
+    // initialize runtime stats
+    // initialize output accumulator as all zeros
+    #pragma unroll
+    for (int i = tid; i < Br * d; i += num_threads) {
+        s_O[i] = 0.0f;
     }
-    
-    float* q_start = q + batch_idx * T * HS + x * HS;
-    float* k_start = k + batch_idx * T * HS + y * HS;
-    float sum = 0.0f;
-    for (int k = 0; k < HS; k++) {
-        sum += q_start[k] * k_start[k];
+    #pragma unroll
+    for (int i = tid; i < Br; i += num_threads) {
+        s_m[i] = -INFINITY;
+        s_l[i] = 0.0f;
     }
-    preatt[batch_idx * T * T + x * T + y] = sum;
-}
-
-// Attention matmul: P @ V, where P holds the attention probabilities
-// (B, NH, T, T) @ (B, NH, T, HS) -> (B, NH, T, HS)
-//          att  @ v -> vaccum
-// Tiled version: launched with grid(B * NH, CEIL_DIV(T, TILE), CEIL_DIV(HS, TILE)) and block(TILE, TILE)
-// consider when B = NH = 1, att is (T, T), v is (T, HS)
-// out[i, j] = (sum over k = 0 to k = T-1) att[i, k] * v[k, j]
-__global__ void attn_matmul_kernel(float* vaccum, float* att, float* v, int B, int NH, int T, int HS) {
-    int batch_idx = blockIdx.x;
-    // Compute global x (row in T), y (col in HS) from block and thread indices
-    int x = blockIdx.y * blockDim.x + threadIdx.x;
-    int y = blockIdx.z * blockDim.y + threadIdx.y;
-    
-    // Boundary check
-    if (x >= T || y >= HS) {
-        return;
+    // load Q for this block
+    // TODO: this could be optimized with cp.async (supported by Ampere GPUs)
+    int actual_Br = min(Br, seq_len - token_start_q);
+    #pragma unroll
+    for (int i = tid; i < Br * d; i += num_threads) {
+        int row = i / d;
+        int col = i % d;
+        long long inp_offset_q = static_cast<long long>(token_start_q + row) * inp_stride_t + q_offset + col;
+        if (row < actual_Br) {
+            s_Q[row * d + col] = inp_ptr_base[inp_offset_q];
+        } else {
+            s_Q[row * d + col] = 0.0f; // zero pad Q
+        }
     }
-    
-    float* att_row_start = att + batch_idx * T * T + x * T;
-    float* v_batch_start = v + batch_idx * T * HS;
-    float sum = 0.0f;
-    for (int k = 0; k < T; k++) {
-        sum += att_row_start[k] * v_batch_start[k * HS + y];
-    }
-    vaccum[batch_idx * T * HS + x * HS + y] = sum;
-}
+    __syncthreads();
 
-// Launch all kernels related to attention here
-void attention_forward(float* out, float* qkvr, float* att, float* inp, int B, int T, int C, int NH) {
-    // Note: `inp` is re-used as a scratch buffer.
-    // Its contents will be overwritten by this function.
+    int Tc = CDIV(seq_len, Bc);
+    for (int t_chunk_idx = 0; t_chunk_idx < Tc; t_chunk_idx++) {
+        // load K, V for this chunk
+        int actual_Bc = min(Bc, seq_len - t_chunk_idx * Bc);
+        #pragma unroll
+        for (int i = tid; i < Bc * d; i += num_threads) {
+            int row = i / d;
+            int col = i % d;
+            long long inp_offset_k = static_cast<long long>(t_chunk_idx * Bc + row) * inp_stride_t + k_offset + col;
+            if (row < actual_Bc) {
+                s_K[row * d + col] = inp_ptr_base[inp_offset_k];
+            } else {
+                s_K[row * d + col] = 0.0f; // zero pad K
+            }
+        }
+        #pragma unroll
+        for (int i = tid; i < Bc * d; i += num_threads) {
+            int row = i / d;
+            int col = i % d;
+            long long inp_offset_v = static_cast<long long>(t_chunk_idx * Bc + row) * inp_stride_t + v_offset + col;
+            if (row < actual_Bc) {
+                s_V[row * d + col] = inp_ptr_base[inp_offset_v];
+            } else {
+                s_V[row * d + col] = 0.0f; // zero pad V
+            }
+        }
+        __syncthreads(); // all K, V loaded
+        // line 9 in algorithm 1
+        // on chip, compute S_ij = Q_i . K_j^T * scale using WMMA
+        // in our implementation, also apply causal mask here
 
-    // inp is (B, T, 3C) QKV
-    // preatt, att are (B, NH, T, T)
-    // output is (B, T, C)
-    int HS = C / NH; // head size
-
-    // permute and separate inp from (B, T, 3, NH, HS) to 3X (B, NH, T, HS)
-    float *q, *k, *v;
-    q = qkvr + 0 * B * T * C;
-    k = qkvr + 1 * B * T * C;
-    v = qkvr + 2 * B * T * C;
-
-    size_t permute_output_size = B * NH * T * HS;
-    dim3 permuteBlockDim(PERMUTE_BLOCK_SIZE);
-    dim3 permuteGridDim(CEIL_DIV(permute_output_size, PERMUTE_BLOCK_SIZE));
-
-    permute_kernel<<<permuteGridDim, permuteBlockDim>>>(q, k, v, inp, B, T, NH, HS);
-    cudaCheck(cudaDeviceSynchronize());
-
-    // Attention matmul: Q @ K^T
-    // Compute pre-attention scores (B, NH, T, T)
-    float* preatt = inp;
-    dim3 preatt_block(ATTN_TILE_SIZE, ATTN_TILE_SIZE);
-    dim3 preatt_grid(B * NH, CEIL_DIV(T, ATTN_TILE_SIZE), CEIL_DIV(T, ATTN_TILE_SIZE));
-    pre_attn_kernel<<<preatt_grid, preatt_block>>>(preatt, q, k, B, NH, T, HS);
-    cudaCheck(cudaGetLastError());
-    cudaCheck(cudaDeviceSynchronize());
-    
-    // perform row-wise softmax
-    float scale = 1.0 / sqrtf(HS);
-    softmax_forward_kernel<<<B * NH, T>>>(att, scale, preatt, B * NH, T);
-
-    float* vaccum = inp;
-    // Attention matmul: P @ V, where P holds the attention probabilities
-    // (B, NH, T, T) @ (B, NH, T, HS) -> (B, NH, T, HS)
-    dim3 attn_matmul_block(ATTN_TILE_SIZE, ATTN_TILE_SIZE);
-    dim3 attn_matmul_grid(B * NH, CEIL_DIV(T, ATTN_TILE_SIZE), CEIL_DIV(HS, ATTN_TILE_SIZE));
-    attn_matmul_kernel<<<attn_matmul_grid, attn_matmul_block>>>(vaccum, att, v, B, NH, T, HS);
-    cudaCheck(cudaGetLastError());
-    cudaCheck(cudaDeviceSynchronize());
-
-    // Invoke Unpermute kernel at the end.
-    dim3 unpermuteBlockDim(UNPERMUTE_BLOCK_SIZE);
-    dim3 unpermuteGridDim(CEIL_DIV(permute_output_size, UNPERMUTE_BLOCK_SIZE));
-    unpermute_kernel<<<unpermuteGridDim, unpermuteBlockDim>>>(vaccum, out, B, T, NH, HS);
-
-    cudaCheck(cudaGetLastError());
-    cudaCheck(cudaDeviceSynchronize());
-}
-
-#endif // __ATTENTION_CUH__
+        // heads up: the implementation of this part is some hard wired to BLOCK_SIZE_1D = 128
+        // we have 4 warps in a block, each computes 16 rows in the output, so there's no need to iterate through the M dimension
+        int q_row_tile = warp_id;
+        // iterate through n dimension
+        for (int tile_n = 0; tile_n < Bc / WMMA_N; tile_n++) {
+            // declare abc fragments
+            wmma::fragment<wmma::matrix_a, WMMA_M, WMMA_N, WMMA_K,
+                    wmma::precision::tf32, wmma::row_major> a_frag;
+            wmma::fragment<wmma::matrix_b, WMMA_M, WMMA_N, WMMA_K,
+                    wmma::precision::tf32, wmma::col_major> b_frag;
+            wmma::fragment<wmma::accumulator, WMMA_M, WMMA_N, WMMA_K, float> c_frag;
+            // init accumulator
+            wmma::fill_fragment(c_frag, 0.0f);
+            // loop over d dimension (WMMA_K at a time)
+            for (int k_idx = 0; k_idx < d; k_idx += WMMA_K) {
+                // Load Q[q_row_tile*16 : q_row_tile*16+16, k_idx : k_idx+8]
+                // row_major, leading dimens
