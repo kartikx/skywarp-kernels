@@ -153,4 +153,227 @@ __global__ void flash_attn_v1_kernel(float* __restrict__ out, // with logical sh
             // loop over d dimension (WMMA_K at a time)
             for (int k_idx = 0; k_idx < d; k_idx += WMMA_K) {
                 // Load Q[q_row_tile*16 : q_row_tile*16+16, k_idx : k_idx+8]
-                // row_major, leading dimens
+                // row_major, leading dimension = d
+                wmma::load_matrix_sync(a_frag, 
+                                &s_Q[q_row_tile * WMMA_M * d + k_idx], 
+                                d); // Q is [T, d_head], stride for leading dim is d (HS, aka 64)
+                // Load K^T[k_idx : k_idx+8, tile_n*16 : tile_n*16+16]
+                // which is K[tile_n*16 : tile_n*16+16, k_idx : k_idx+8]
+                // col_major to get K^T, leading dimension = d
+                wmma::load_matrix_sync(b_frag,
+                                &s_K[tile_n * WMMA_N * d + k_idx],
+                                d);
+                // C = A * B^T + C
+                wmma::mma_sync(c_frag, a_frag, b_frag, c_frag);
+            } // k_idx
+            // scale the fragment (done in parallel, c_frag.num_elements is per thread, not per warp)
+            #pragma unroll
+            for (int t = 0; t < c_frag.num_elements; t++) {
+                c_frag.x[t] *= scale;
+            }
+            wmma::store_matrix_sync(&s_S[q_row_tile * WMMA_M * Bc + tile_n * WMMA_N],
+                            c_frag,
+                            Bc,  // leading dimension
+                            wmma::mem_row_major
+            );
+            // apply causal mask if needed
+            #pragma unroll
+            for (int idx = lane_id; idx < WMMA_M * WMMA_N; idx += 32) {
+                int i = idx / WMMA_N;
+                int j = idx % WMMA_N;
+                int q_idx = q_row_tile * WMMA_M + i;
+                int k_idx_local = tile_n * WMMA_N + j;
+                
+                int global_q_idx = token_start_q + q_idx;
+                int global_k_idx = t_chunk_idx * Bc + k_idx_local;
+                
+                // Causal mask
+                if (global_k_idx > global_q_idx || k_idx_local >= actual_Bc || q_idx >= actual_Br) {
+                    s_S[q_idx * Bc + k_idx_local] = -INFINITY;
+                }
+            }
+        } // tile_n
+        __syncthreads(); // all S_ij ready
+
+        // line 10 in algorithm 1
+        // on chip, compute local row max (m_tilde)
+        // on chip, compute P_ij = exp(S_ij - m_tilde_i) (minus max per row for numerical stability)
+        // on chip, compute l_tilde_i = row sum of P_ij
+        // iterate over rows
+        for (int row = warp_id; row < actual_Br; row += 4) {
+            // use parallel reduction to find max in the row
+            float row_max = -INFINITY;
+            for (int col = lane_id; col < actual_Bc; col += 32) {
+                row_max = fmaxf(row_max, s_S[row * Bc + col]);
+            }
+            // warp level reduction for row_max
+            #pragma unroll
+            for (int offset = 16; offset > 0; offset /= 2) {
+                row_max = fmaxf(row_max, __shfl_down_sync(0xFFFFFFFF, row_max, offset));
+            }
+            row_max = __shfl_sync(0xFFFFFFFF, row_max, 0);
+            if (lane_id == 0) {
+                s_m_tilde[row] = row_max;
+            }
+            // compute P_ij = exp(S_ij - m_tilde_i)
+            float row_sum_exp = 0.0f;
+            for (int col = lane_id; col < actual_Bc; col += 32) {
+                float exp_ij = expf(s_S[row * Bc + col] - s_m_tilde[row]);
+                s_S[row * Bc + col] = exp_ij; // overwrite S with P_ij
+                row_sum_exp += exp_ij;
+            }
+            // warp level reduction for row_sum_exp (l_tilde_i = row sum of P_ij)
+            #pragma unroll
+            for (int offset = 16; offset > 0; offset /= 2) {
+                row_sum_exp += __shfl_down_sync(0xFFFFFFFF, row_sum_exp, offset);
+            }
+            row_sum_exp = __shfl_sync(0xFFFFFFFF, row_sum_exp, 0);
+            if (lane_id == 0) {
+                s_l_tilde[row] = row_sum_exp;
+            }
+        }
+        __syncthreads(); // m_tilde, l_tilde ready
+
+        // line 11 in algorithm 1
+        // on chip, compute m_new_i = max(m_i, m_tilde_i)
+        // on chip, compute l_new_i = exp(m_i - m_new_i) l_i + exp(m_tilde_i - m_new_i) l_tilde_i
+        for (int row = tid; row < actual_Br; row += num_threads) {  // num_threads = 128
+            float m_old = s_m[row];
+            float l_old = s_l[row];
+            float m_tilde = s_m_tilde[row];
+            float l_tilde = s_l_tilde[row];
+
+            float m_new = fmaxf(m_old, m_tilde);
+            float l_new = expf(m_old - m_new) * l_old +
+                        expf(m_tilde - m_new) * l_tilde;
+
+            s_m_new[row] = m_new;
+            s_l_new[row] = l_new;
+        }
+        __syncthreads(); // m_new, l_new ready
+
+        // line 12 in algorithm 1
+        // on chip, compute updated O_i = diag(l_new_i^{-1})[diag(l_i) exp(m_i - m_new_i) O_i + exp(m_tilde_i - m_new_i) P_ij V_j]
+        // loop over output columns
+        for (int tile_n = 0; tile_n < d / WMMA_N; tile_n++) {
+            wmma::fragment<wmma::matrix_a, WMMA_M, WMMA_N, WMMA_K,
+                        wmma::precision::tf32, wmma::row_major> p_frag;
+            wmma::fragment<wmma::matrix_b, WMMA_M, WMMA_N, WMMA_K,
+                        wmma::precision::tf32, wmma::row_major> v_frag;
+            wmma::fragment<wmma::accumulator, WMMA_M, WMMA_N, WMMA_K, float> pv_frag;
+            wmma::fill_fragment(pv_frag, 0.0f);
+            #pragma unroll
+            for (int k_idx = 0; k_idx < Bc; k_idx += WMMA_K) {
+                // Load P[q_row_tile*16 : q_row_tile*16+16, k_idx : k_idx+8]
+                // row_major, ldm = Bc
+                wmma::load_matrix_sync(p_frag,
+                                    &s_S[q_row_tile * WMMA_M * Bc + k_idx],
+                                    Bc);
+                // Load V[k_idx : k_idx+8, tile_n*16 : tile_n*16+16]
+                // row_major, ldm = d
+                wmma::load_matrix_sync(v_frag,
+                                    &s_V[k_idx * d + tile_n * WMMA_N],
+                                    d);
+                wmma::mma_sync(pv_frag, p_frag, v_frag, pv_frag);
+            }
+            // reuse s_K as temporary storage for P@V result
+            float* s_PV_temp = s_K;
+                wmma::store_matrix_sync(&s_PV_temp[q_row_tile * WMMA_M * d + tile_n * WMMA_N],
+                                pv_frag,
+                                d,
+                                wmma::mem_row_major);
+        } // tile_n
+        __syncthreads(); // P@V ready in s_K
+        float* s_PV_temp = s_K;
+        for (int row = warp_id; row < actual_Br; row += 4) {
+            float m_old = s_m[row];
+            float l_old = s_l[row];
+            float m_tilde = s_m_tilde[row];
+            float m_new = s_m_new[row];
+            float l_new = s_l_new[row];
+            // compute scaling factors
+            float scale_old = (l_old == 0.0f) ? 0.0f : expf(m_old - m_new) * l_old / l_new;
+            float scale_new = expf(m_tilde - m_new) / l_new;
+            for (int col = lane_id; col < d; col += 32) {
+                float o_old = s_O[row * d + col];
+                float pv = s_PV_temp[row * d + col];
+                s_O[row * d + col] = scale_old * o_old + scale_new * pv;
+            }
+        }
+        __syncthreads(); // necessary here since s_m, s_l will overwrite in next step
+        // write back updated runtime stats: m_i = m_new_i, l_i = l_new_i
+        for (int row = tid; row < actual_Br; row += num_threads) {
+            s_m[row] = s_m_new[row];
+            s_l[row] = s_l_new[row];
+        }
+        __syncthreads();
+    } // t_chunk_idx (loop over K, V chunks)
+    // Write O back to global memory
+    for (int i = tid; i < Br * d; i += num_threads) {
+        int row = i / d;
+        int col = i % d;
+        if (row < actual_Br) {
+            long long out_offset = static_cast<long long>(token_start_q + row) * out_stride_t + col;
+            out_ptr_base[out_offset] = s_O[row * d + col];
+        }
+    }
+}
+
+// Launch all kernels related to attention here
+void attention_forward(float* out, float* qkvr, float* att, float* inp, int B, int T, int C, int NH) {
+
+    // inp is (B, T, 3C) QKV
+    // output is (B, T, C)
+    int HS = C / NH; // head size
+    // assume C % NH == 0
+    assert(C % NH == 0);
+    float scale = 1.0f / sqrtf(static_cast<float>(HS));
+
+    // no permute, instead we do strided access in the kernel
+    // compute strides
+    int inp_stride_b = 3 * C * T;
+    int inp_stride_t = 3 * C;
+    int inp_stride_h = HS;
+
+    int out_stride_b = C * T;
+    int out_stride_t = C;
+    int out_stride_h = HS;
+
+    
+    // theoretically each thread handles one head dimension
+    // but here we launch 2*HS threads to better utilize the GPU
+    // for now, assume Br=64, Bc=64, d=64
+    // SRAM = 64*64 (Q) + 64*64 (K) + 64*64 (V) + 64*64 (O_accum)
+    // didn't check if smem size exceed on A40
+    constexpr int Br = 64;
+    constexpr int Bc = 64;
+    constexpr int d = 64;
+    assert(HS == 64 && "the Flash attention that we implement assumes head size of 64");
+    // calculate smem size
+    int Q_size = Br * d;
+    int K_size = Bc * d;
+    int V_size = Bc * d;
+    int O_size = Br * d;
+    int S_size = Br * Bc; // for storing attention scores
+    // runtime statistics to keep track of 
+    // m, l, m_tilde, l_tilde, m_new, l_new
+    int stats_size = 6 * Br; // 6 per query token
+    size_t smem_size = (Q_size + K_size + V_size + O_size + S_size + stats_size) * sizeof(float);
+    // opt in to larger dynamic shared memory 
+    // default default per-block limit (48 KB), need to increase 
+    cudaCheck(cudaFuncSetAttribute(
+        flash_attn_v1_kernel<Br, Bc, d>,
+        cudaFuncAttributeMaxDynamicSharedMemorySize,
+        static_cast<int>(smem_size)));
+    // launch flash attention kernel
+    dim3 grid(B, NH, CDIV(T, Br));
+    dim3 block(FA_BLOCK_SIZE_1D); 
+    flash_attn_v1_kernel<Br, Bc, d><<<grid, block, smem_size>>>(out, inp, B, T, HS, NH, 3 * C, scale,
+                                          inp_stride_b, inp_stride_t, inp_stride_h,
+                                          out_stride_b, out_stride_t, out_stride_h);
+
+    cudaCheck(cudaGetLastError());
+    cudaCheck(cudaDeviceSynchronize());
+}
+
+#endif // __ATTENTION_CUH__
