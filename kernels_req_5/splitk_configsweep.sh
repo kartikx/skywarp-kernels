@@ -17,7 +17,7 @@
 # if there are profiling jobs for same kernel, make sure previous are saved or outside this folder
 # make sure to include relevant edited files in gpt2.cuh instead of M1 "kernels/..." : #include "kernel_files_edited_for_sweep/splitk/matmul.cuh"
 # cd fa25_ece408 (home directory)
-# bash splitk_configsweep.sh
+# bash ./kernels_req_5/splitk_configsweep.sh
 
 # Notes:
 # - can't run loop within slurm script --> lacks parallelism
@@ -27,7 +27,7 @@
 set -euo pipefail   # stop if there any errors
 
 # Different Macro Configs
-SPLITK_METHODS=(0 1)
+SPLITK_METHODS=(0 1)          # whether it uses atomicAdd or reduction
 BLOCK_SIZES=(256 512)         # secondary kernel block sizes: reduction + bias or bias kernel
 TILE_WIDTHS=(16 32)           # tile sizes are same for M, N, & K, but they are separately implemented in code (could test different sizes with added for loops but profiling would take significantly longer)
 NUM_SPLITS=(1 3 5)

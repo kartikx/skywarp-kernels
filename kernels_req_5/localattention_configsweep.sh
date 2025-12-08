@@ -25,40 +25,38 @@ set -euo pipefail   # exit if there any errors in arithmetic, building, or batch
 
 # Different Macro Configs
 WINDOW_SIZES=(64 128 256)
-PERMUTE_BLOCK_SIZES=(256 512)
-UNPERMUTE_BLOCK_SIZES=(256 512)
-TOTAL_CONFIG_TESTS=$((${#WINDOW_SIZES[@]}*${#PERMUTE_BLOCK_SIZES[@]}*${#UNPERMUTE_BLOCK_SIZES[@]}))
+# PERMUTE_BLOCK_SIZES=(256 512)
+# UNPERMUTE_BLOCK_SIZES=(256 512)
+# TOTAL_CONFIG_TESTS=$((${#WINDOW_SIZES[@]}*${#PERMUTE_BLOCK_SIZES[@]}*${#UNPERMUTE_BLOCK_SIZES[@]}))
 TEST_GPT2_VERSION_ON=1
 
-OUTPUT_DIR="kernels_req_5/local_attention"
-LOG_DIR="kernels_req_5/local_attention/logs"
+OUTPUT_DIR="kernels_req_5/local_attention_nexttokengen_justwindowsizes"
+LOG_DIR="kernels_req_5/local_attention_nexttokengen_justwindowsizes/logs"
 mkdir -p "$OUTPUT_DIR" "$LOG_DIR"
 
 curr_config_combo=0
 
 # loop through each set of possible macro definition & build binaries for each
 for WINDOW_SIZE in "${WINDOW_SIZES[@]}"; do
-    for PERMUTE_BLOCK_SIZE in "${PERMUTE_BLOCK_SIZES[@]}"; do
-        for UNPERMUTE_BLOCK_SIZE in "${UNPERMUTE_BLOCK_SIZES[@]}"; do
+    # for PERMUTE_BLOCK_SIZE in "${PERMUTE_BLOCK_SIZES[@]}"; do
+    #     for UNPERMUTE_BLOCK_SIZE in "${UNPERMUTE_BLOCK_SIZES[@]}"; do
 
         # make filename & respective binary directory for each config combination
         ((++curr_config_combo))
-        CONFIG_NAME="${curr_config_combo}_WS${WINDOW_SIZE}PBS${PERMUTE_BLOCK_SIZE}UPBS${UNPERMUTE_BLOCK_SIZE}"
+        CONFIG_NAME="${curr_config_combo}_WS${WINDOW_SIZE}"
         
         BUILD_DIR="${OUTPUT_DIR}/${CONFIG_NAME}"
         mkdir -p "$BUILD_DIR"
 
-        echo "Building & Batching Config Combo #${curr_config_combo} out of ${TOTAL_CONFIG_TESTS}"
+        echo "Building & Batching Config Combo #${curr_config_combo}"
 
         # clear binaries
         make clean
-        # make binaries with CFLAGS from Makefile & new macros for Split K matmul
+        # make binaries with CFLAGS from Makefile & new macros
         # no Makefile changes needed because we edit the macros at runtime w/ -D
         make next_token_generation CFLAGS="-O3 -arch=sm_86 -std=c++11 -rdc=true -g -lineinfo -DDEBUG=0 \
         -DTEST_GPT2_VERSION_ON=${TEST_GPT2_VERSION_ON} \
-        -DWINDOW_SIZE=${WINDOW_SIZE} \
-        -DPERMUTE_BLOCK_SIZE=${PERMUTE_BLOCK_SIZE} \
-        -DUNPERMUTE_BLOCK_SIZE=${UNPERMUTE_BLOCK_SIZE}"
+        -DWINDOW_SIZE=${WINDOW_SIZE}"
 
         # batch slurm
         if [[ -f next_token_generation ]]; then               # if make succeeded
@@ -74,6 +72,6 @@ for WINDOW_SIZE in "${WINDOW_SIZES[@]}"; do
             echo "ERROR: build failed for ${CONFIG_NAME}"
         fi
 
-        done
-    done
+    #     done
+    # done
 done
