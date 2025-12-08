@@ -21,9 +21,6 @@ cd "${BUILD_DIR}"
 
 echo -e "job $SLURM_JOBID for ${CONFIG_NAME} is starting on `hostname`\n\n"
 
-# srun ./test_gpt2_kernels > "test_gpt2_kernels_${CONFIG_NAME}.log" 2>&1
-# srun ./test_gpt2 > "test_gpt2_${CONFIG_NAME}.log" 2>&1
-
 # run overall inference test
 # srun ./test_gpt2
 

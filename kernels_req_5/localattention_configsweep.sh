@@ -4,9 +4,9 @@
 ###########################################################
 
 # 1. Loops through each set of possible macro definition
-# 2. Builds & saves binary for test_gpt2 or next_token_generation for each config combination
+# 2. Builds & saves binary for test_gpt2 or next_token_generation for each config combination (if you edit this script for testgpt2 you must comment out the verification check part in test_gpt2 b/c local attention trades accuracy for speed)
 # 3. Batches job using configsweep.slurm for each config combination
-# 4. Outputs Nsys-rep and Ncu profiling files, each with parseable csv versions, for each config combination
+# 4. Outputs main Nsys and Ncu profiling reports and each with parseable csv versions for each config combination
 
 # IMPORTANT:   If you are  sweeping different configs, macro names for kernels that are being swept/changed cannot be the same as ones in other kernels that are also currently being run
 #              because they are redefined in the Makefile at runtime from the kernels_req_5/<insert optimized kernel type>_configsweep.sh using -D tags. These redefinitions apply to all
@@ -14,10 +14,12 @@
 #              within the kernels_req_# files.
 
 # How to run:
+# if there are profiling jobs for same kernel, make sure previous are saved or outside this folder
+# make sure to include relevant edited files in gpt2.cuh instead of M1 "kernels/..." : #include "kernel_files_edited_for_sweep/localattention/attention.cuh"
 # cd fa25_ece408 (home directory)
-# bash splitk_configsweep.sh
+# bash ./kernels_req_5/localattention_configsweep.sh
 
-# Note: could use local_attn_verify.cu as a profiling test as well
+# Note: could use local_attn_verify.cu or test_gpt2 as a profiling test as well, but this script uses next_token_generation as there are multiple forward passes with larger T sizes
 
 set -euo pipefail   # exit if there any errors in arithmetic, building, or batch
 
@@ -67,7 +69,7 @@ for WINDOW_SIZE in "${WINDOW_SIZES[@]}"; do
                 --output="${BUILD_DIR}/${CONFIG_NAME}.out" \
                 --error="${BUILD_DIR}/${CONFIG_NAME}.err" \
                 --export=ALL,CONFIG_NAME="${CONFIG_NAME}",BUILD_DIR="${BUILD_DIR}" \
-                kernels_req_5/configsweep.slurm
+                kernels_req_5/nexttokengeneration_configsweep.slurm
         else
             echo "ERROR: build failed for ${CONFIG_NAME}"
         fi

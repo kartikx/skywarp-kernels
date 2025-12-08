@@ -6,7 +6,7 @@
 # 1. Loops through each set of possible macro definition
 # 2. Builds & saves binary for test_gpt2 or next_token_generation for each config combination
 # 3. Batches job using configsweep.slurm for each config combination
-# 4. Outputs Nsys-rep and Ncu profiling files, each with parseable csv versions, for each config combination
+# 4. Outputs main Nsys and Ncu profiling reports and each with parseable csv versions for each config combination
 
 # IMPORTANT:   If you are  sweeping different configs, macro names for kernels that are being swept/changed cannot be the same as ones in other kernels that are also currently being run
 #              because they are redefined in the Makefile at runtime from the kernels_req_5/<insert optimized kernel type>_configsweep.sh using -D tags. These redefinitions apply to all
@@ -14,6 +14,8 @@
 #              within the kernels_req_# files.
 
 # How to run:
+# if there are profiling jobs for same kernel, make sure previous are saved or outside this folder
+# make sure to include relevant edited files in gpt2.cuh instead of M1 "kernels/..." : #include "kernel_files_edited_for_sweep/splitk/matmul.cuh"
 # cd fa25_ece408 (home directory)
 # bash splitk_configsweep.sh
 
