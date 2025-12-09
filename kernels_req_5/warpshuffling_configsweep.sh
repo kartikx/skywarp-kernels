@@ -31,8 +31,8 @@ SOFTMAX_BLOCK_SIZES=(128 256 512)
 LAYERNORM_BLOCK_SIZES=(128 256 512)
 TOTAL_CONFIG_TESTS=$((${#SOFTMAX_BLOCK_SIZES[@]}*${#LAYERNORM_BLOCK_SIZES[@]}))
 
-OUTPUT_DIR="kernels_req_5/warpshuffling"
-LOG_DIR="kernels_req_5/warpshuffling/logs"
+OUTPUT_DIR="kernels_req_5/warpshuffling_GOOD"
+LOG_DIR="kernels_req_5/warpshuffling_GOOD/logs"
 mkdir -p "$OUTPUT_DIR" "$LOG_DIR"
 
 curr_config_combo=0
