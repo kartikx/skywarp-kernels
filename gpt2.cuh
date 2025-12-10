@@ -27,7 +27,7 @@
 #include "kernels/layernorm.cuh"
 #include "kernels/residual.cuh"
 #include "kernels/gelu.cuh"
-#include "kernels/matmul.cuh"
+#include "kernels_req_9/matmul.cuh"
 
 // ----------------------------------------------------------------------------
 // GPT-2 model definition
