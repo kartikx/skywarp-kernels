@@ -4,7 +4,10 @@
 #include <cuda_runtime.h>
 #include "../utils/cuda_utils.cuh"
 
+// Allow BLOCK_SIZE to be overridden at compile time
+#ifndef BLOCK_SIZE
 #define BLOCK_SIZE 256
+#endif
 
 __global__ void matmul_forward_kernel(float* out, const float* inp, const float* weight, 
                                       const float* bias, int B, int T, int C, int OC) {

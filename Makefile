@@ -4,6 +4,20 @@ NVCC = nvcc
 DEBUG ?= 0
 CFLAGS = -O3 -arch=sm_86 -std=c++11 -rdc=true -g -lineinfo -DDEBUG=$(DEBUG)
 
+# Optional tile-size overrides via environment:
+#   make test_gpt2_kernels TSZ_STRIPS=16 TSZ_COLS=8 TSZ_ROWS=128
+ifdef TSZ_STRIPS
+TILE_DEFINES += -DTSZ_STRIPS=$(TSZ_STRIPS)
+endif
+ifdef TSZ_COLS
+TILE_DEFINES += -DTSZ_COLS=$(TSZ_COLS)
+endif
+ifdef TSZ_ROWS
+TILE_DEFINES += -DTSZ_ROWS=$(TSZ_ROWS)
+endif
+# Append tile defines to compiler flags
+CFLAGS += $(TILE_DEFINES)
+
 # Include and library paths for cuBLAS
 CUBLAS_INCLUDES = -I/usr/local/cuda/include
 CUBLAS_LIBS = -L/usr/local/cuda/lib64 -lcublas -lcublasLt

@@ -4,10 +4,17 @@
 #include <cuda_runtime.h>
 #include "../utils/cuda_utils.cuh"
 
-// TODO kartikx - Good start. We can tune these further using registers and shared memory specs
+// Tile parameters (override via -DTSZ_STRIPS=... -DTSZ_COLS=... -DTSZ_ROWS=...)
+#ifndef TSZ_STRIPS
 #define TSZ_STRIPS 16
+#endif
+#ifndef TSZ_COLS
 #define TSZ_COLS 8
-#define TSZ_ROWS 128
+#endif
+#ifndef TSZ_ROWS
+#define TSZ_ROWS (TSZ_COLS * TSZ_STRIPS)
+#endif
+
 
 #ifndef DEBUG
 #define DEBUG false
