@@ -10,8 +10,8 @@
 // Experiment with different block sizes later
 #define BLOCK_SIZE 256
 
-__global__ void layernorm_forward_kernel(float* out, float* mean, float* rstd, const float* inp, const float* weight,
-                                         const float* bias, int B, int T, int C) {
+__global__ void layernorm_forward_kernel(float* __restrict__ out, float* __restrict__ mean, float* __restrict__ rstd, const float* __restrict__ inp, const float* __restrict__ weight,
+                                         const float* __restrict__ bias, int B, int T, int C) {
     
     int b = blockIdx.x;
     int t = blockIdx.y;
@@ -102,7 +102,7 @@ __global__ void layernorm_forward_kernel(float* out, float* mean, float* rstd, c
 }
 
 // Launch kernel here
-void layernorm_forward(float* out, float* mean, float* rstd, float* inp, float* weight, float* bias,
+void layernorm_forward(float* __restrict__ out, float* __restrict__ mean, float* __restrict__ rstd, const float* __restrict__ inp, const float* __restrict__ weight, const float* __restrict__ bias,
                        int B, int T, int C) {
     
     
