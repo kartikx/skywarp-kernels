@@ -6,8 +6,7 @@
 
 #include "cpu_kernels/local_attention.cuh"
 
-//! TODO: Include your local attention kernel here!
-#include "./kernels_req_8/local_attention.cuh"
+#include "./kernels_req_8/attention.cuh"
 
 #define cudaCheck(call) do { \
     cudaError_t err = call; \
@@ -182,10 +181,13 @@ int main() {
         float *device_input;         // queries, keys, values on device
         float *device_scratch;       // scratch space for intermediate calculations
         float *device_output;
+        float *device_att;
         
         cudaCheck(cudaMalloc((void**)&device_input, tensor_size * 3 * sizeof(float)));
         cudaCheck(cudaMalloc((void**)&device_scratch, tensor_size * 3 * sizeof(float)));
         cudaCheck(cudaMalloc((void**)&device_output, tensor_size * sizeof(float)));
+        // We added this, to align local attention implementation with full attention (milestone 1)
+        cudaCheck(cudaMalloc((void**)&device_att, batch_size * seq_length * seq_length * num_heads * sizeof(float)));
         
         cudaCheck(cudaMemcpy(device_input, input_data, tensor_size * 3 * sizeof(float), 
                             cudaMemcpyHostToDevice));
@@ -198,7 +200,8 @@ int main() {
             batch_size,
             seq_length,
             num_heads,
-            head_dim
+            head_dim,
+            device_att
         );
         
         // Copy results back to host for comparison
@@ -211,6 +214,7 @@ int main() {
         cudaCheck(cudaFree(device_input));
         cudaCheck(cudaFree(device_scratch));
         cudaCheck(cudaFree(device_output));
+        cudaCheck(cudaFree(device_att));
         
         free(host_outputs);
 

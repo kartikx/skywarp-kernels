@@ -4,8 +4,11 @@
 #include <assert.h>
 #include <math.h>
 #include <float.h>
+#include "../utils/cuda_utils.cuh"
 
-#define WINDOW_SIZE 128
+// This needs to be set to 129 to pass `test_local_verify`
+#define WINDOW_SIZE 129
+
 #define PERMUTE_BLOCK_SIZE 256
 #define UNPERMUTE_BLOCK_SIZE 256
 
@@ -50,84 +53,112 @@ __global__ void unpermute_kernel(float* inp, float *out, int B, int T, int NH, i
     }
 }
 
-__global__ void local_attention_kernel(float* vaccum, const float* q, const float* k, const float* v,
+__global__ void local_softmax_forward_kernel(float* out, float inv_temperature, const float* inp, int N, int T) {
+    // This time, before we call this function we have -FLT_MAX-ed all invalid positions.
+    // So we iterate over all values. (W)
+
+    int idx = blockIdx.x * blockDim.x + threadIdx.x;
+    int W = WINDOW_SIZE;
+
+    if (idx < N * T) {
+        const float* x = inp + idx * W;
+
+        float maxval = -FLT_MAX;
+
+        for (int i = 0; i < W; i++) {
+            maxval = fmaxf(maxval, x[i]);
+        }
+
+        float sumval = 0.0f;
+        for (int i = 0; i < W; i++) {
+            float ev = expf(inv_temperature * (x[i] - maxval));
+            sumval += ev;
+			out[idx * W + i] = ev;
+        }
+
+        float norm = 1.0f / sumval;
+        for (int i = 0; i < W; i++) {
+			out[idx * W + i] *= norm;
+        }
+    }
+}
+
+// Launched with BS = <ATTN_TILE_SIZE, ATTN_TILE_SIZE>
+// Grid = <B*NH, T/ATTN_TILE_SIZE, W/ATTN_TILE_SIZE>
+__global__ void local_pre_attn_kernel(float* preatt, const float* q, const float* k,
     int B, int NH, int T, int HS){
 
     // 0 .. B*NH-1
     int bh_idx = blockIdx.x; 
 
-    // token index, same as CPU implementation 
-    int q_t = blockIdx.y * blockDim.x + threadIdx.x;  
-    
-    // output head dimension
-    int hs_out = blockIdx.z * blockDim.y + threadIdx.y;  
+	int row = blockIdx.y * blockDim.x + threadIdx.x; // 0..T-1
+	int col = blockIdx.z * blockDim.y + threadIdx.y; // 0..WINDOW_SIZE-1
 
-    if (q_t >= T || hs_out >= HS) return; 
-    
-    // starting pointers for q,k,v,out
-    const float* q_base = q  + bh_idx * T * HS;
-    const float* k_base = k  + bh_idx * T * HS;
-    const float* v_base = v  + bh_idx * T * HS;
-    float* out_base = vaccum + bh_idx * T * HS;
-    
-    // Weights for current window 
-    // Fine for register, WINDOW_SIZE is small 
-    // Not using shmem since base impl does not use shmem
-    float weights[WINDOW_SIZE];
-    
-    // Causal window start 
-    int k_start = max(0, q_t - WINDOW_SIZE); 
+    int out_idx = bh_idx * T * WINDOW_SIZE + row * WINDOW_SIZE + col;
 
-    // Compute raw attention scores within window 
-    for(int k_t = k_start; k_t <= q_t; k_t++){
-        float sum = 0.0f; 
-
-        // @Jumana: good place for loop unrolling 
-        for(int hs = 0; hs < HS; hs++){
-            sum += k_base[HS * k_t + hs] * q_base[HS * q_t + hs]; 
-        }
-
-        weights[q_t - k_t] = sum;
+    if (row >= T || col >= WINDOW_SIZE) {
+        return;
+    }
+    
+    
+    // This will store like:
+    // Q3K3 Q3K2 Q3K1 Q3K0
+    // So in stored pre attn we have from [row - WINDOW_SIZE+1, row]
+    int k_offset = col + (row - WINDOW_SIZE + 1);
+    
+    if (k_offset < 0) {
+        preatt[out_idx] = -FLT_MAX;
+        return;
     }
 
-    // Softmax 
-    float maxval = -FLT_MAX; 
-    for(int k_t = k_start; k_t <= q_t; k_t++){
-        maxval = fmaxf(maxval, weights[q_t - k_t]);
-    } 
-
-    float scale = 1.0f / sqrtf((float)HS);
-    float sumval = 0.0f;
-    for(int k_t = k_start; k_t <= q_t; k_t++){
-        float ev = expf(scale * (weights[q_t - k_t] - maxval));
-        sumval += ev;
-        weights[q_t - k_t] = ev;
+    const float* q_base = q  + bh_idx * T * HS + row * HS;
+    const float* k_base = k  + bh_idx * T * HS + k_offset * HS;
+    
+    float sum = 0.0f;
+    for (int c = 0; c < HS; c++) {
+        sum += q_base[c] * k_base[c]; 
     }
-
-    // Normalize
-    for(int k_t = k_start; k_t <= q_t; k_t++){
-        weights[q_t - k_t] /= sumval;
-    } 
-
-    // weighted sum of values
-    // for(int hs = 0; hs < HS; hs++){
-    //     float sum = 0;
-    //     for(int k_t = k_start; k_t <= q_t; k_t++){
-    //         sum += weights[q_t - k_t] * v_base[k_t * HS + hs];
-    //     }
-    //     out_base[q_t * HS + hs] = sum;
-    // }
-
-    float result = 0.0f;
-    for (int k_t = k_start; k_t <= q_t; k_t++) {
-        result += weights[q_t - k_t] * v_base[k_t * HS + hs_out];
-    }
-
-    out_base[q_t * HS + hs_out] = result;
+    
+    preatt[out_idx] = sum;
 }
 
+__global__ void local_attn_matmul_kernel(float* vaccum, float* att, float* v, int B, int NH, int T, int HS) {
+    int batch_idx = blockIdx.x;
+
+    // Compute global x (row in T), y (col in HS) from block and thread indices
+    int x = blockIdx.y * blockDim.x + threadIdx.x;
+    int y = blockIdx.z * blockDim.y + threadIdx.y;
+    
+    // Boundary check
+    if (x >= T || y >= HS) {
+        return;
+    }
+    
+    float* att_row_start = att + batch_idx * T * WINDOW_SIZE + x * WINDOW_SIZE;
+
+    float* v_batch_start = v + batch_idx * T * HS;
+
+    float sum = 0.0f;
+
+    int k_start = x - WINDOW_SIZE + 1;
+
+    // Softmax should have set -FLT_MAX to whatever doesn't fit.
+    // Just need to update k_offset.
+    for (int k = 0; k < WINDOW_SIZE; k++) {
+        // skip if k + k_start < 0 (although softmax should handle it, but it can give weird access issues.)
+        if (k + k_start < 0) {
+            continue;
+        }
+
+        sum += att_row_start[k] * v_batch_start[(k + k_start) * HS + y];
+    }
+
+    vaccum[batch_idx * T * HS + x * HS + y] = sum;
+}
+
+// Local attention forward does not pass in att, and hence can fail (due to null-ptr)
 void local_attention_forward(float* out, float* qkvr, float* inp,
-    int B, int T, int NH, int HS){
+    int B, int T, int NH, int HS, float* att = nullptr){
 
     float *q, *k, *v;
     q = qkvr + 0 * B * T * NH * HS;
@@ -143,15 +174,27 @@ void local_attention_forward(float* out, float* qkvr, float* inp,
     cudaCheck(cudaDeviceSynchronize());
 
     // vaccum will be stored into inp (reuse scratch), same as attention_forward
+    float* preatt = inp;
+
+    dim3 block(ATTN_TILE_SIZE, ATTN_TILE_SIZE);
+    dim3 preatt_grid(B * NH, CEIL_DIV(T, ATTN_TILE_SIZE), CEIL_DIV(WINDOW_SIZE, ATTN_TILE_SIZE));
+    local_pre_attn_kernel<<<preatt_grid, block>>>(preatt, q, k, B, NH, T, HS);
+
+    cudaCheck(cudaGetLastError());
+    cudaCheck(cudaDeviceSynchronize());
+
+    float scale = 1.0 / sqrtf(HS);
+    local_softmax_forward_kernel<<<B * NH, T>>>(att, scale, preatt, B * NH, T);
+
+    cudaCheck(cudaGetLastError());
+    cudaCheck(cudaDeviceSynchronize());
+
     float* vaccum = inp;
 
-    // dim3 block(THREADS_PER_BLOCK);
-    // dim3 grid(B * NH, CEIL_DIV(T, THREADS_PER_BLOCK));
-    // Using the same launch and tiling configuration that Weili used for the baseline attention
-    // so that the comparison with baseline is fair. 
-    dim3 block(ATTN_TILE_SIZE, ATTN_TILE_SIZE);
-    dim3 grid(B * NH, CEIL_DIV(T, ATTN_TILE_SIZE), CEIL_DIV(HS, ATTN_TILE_SIZE));
-    local_attention_kernel<<<grid, block>>>(vaccum, q, k, v, B, NH, T, HS);
+    // Attention matmul: P @ V, where P holds the attention probabilities
+    // (B, NH, T, T) @ (B, NH, T, HS) -> (B, NH, T, HS)
+    dim3 att_grid(B * NH, CEIL_DIV(T, ATTN_TILE_SIZE), CEIL_DIV(HS, ATTN_TILE_SIZE));
+	local_attn_matmul_kernel<<<att_grid, block>>>(vaccum, att, v, B, NH, T, HS);
     cudaCheck(cudaGetLastError());
     cudaCheck(cudaDeviceSynchronize());
 
@@ -164,8 +207,8 @@ void local_attention_forward(float* out, float* qkvr, float* inp,
 }
 
 void attention_forward(float* out, float* qkvr, float* att, float* inp, int B, int T, int C, int NH) {
-    // TODO - what is att used for?
-    local_attention_forward(out, qkvr, inp, B, T, NH, C);
+    int HS = C / NH;
+    local_attention_forward(out, qkvr, inp, B, T, NH, HS, att);
 }
 
 #endif // KERNELS_REQ_8_LOCAL_ATTENTION_CUH
